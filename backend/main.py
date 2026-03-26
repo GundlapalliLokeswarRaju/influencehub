@@ -1,0 +1,715 @@
+"""
+InfluenceHub Backend - FastAPI Application (SQL Server Edition)
+Complete workflow: Login → Register Profile → View Matches → Campaign → Messages → Admin Dashboard
+"""
+from fastapi import FastAPI, HTTPException, Query, Depends
+from fastapi.middleware.cors import CORSMiddleware
+from datetime import datetime
+from typing import Optional, List
+from pydantic import BaseModel
+from sqlalchemy.orm import Session
+from config import get_settings
+from database import get_db
+from db_models import User, Influencer, Business, Campaign, Message, Notification
+import uuid
+
+# Initialize FastAPI app
+app = FastAPI(
+    title="InfluenceHub API",
+    description="Backend API for the Influencer Marketplace Platform (SQL Server Edition)",
+    version="2.0.0"
+)
+
+# Enable CORS
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        "http://localhost",
+        "http://localhost:80",
+        "http://localhost:3000",
+        "http://localhost:5173",
+        "http://127.0.0.1",
+        "http://127.0.0.1:80",
+        "http://127.0.0.1:3000",
+        "http://127.0.0.1:5173",
+    ],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# Get settings
+settings = get_settings()
+
+
+# ── Pydantic Models for Request/Response ────────────
+class LoginRequest(BaseModel):
+    email: str
+    password: str
+
+
+class SignupRequest(BaseModel):
+    name: str
+    email: str
+    password: str
+    role: str  # business, influencer, admin
+
+
+class InfluencerRegistration(BaseModel):
+    user_id: str
+    instagram_username: str
+    followers: int
+    category: str
+    location: str
+    price_per_post: float
+    bio: str
+    platform: str = "Instagram"
+    engagement_rate: Optional[float] = 0.0
+
+
+class BusinessRegistration(BaseModel):
+    user_id: str
+    business_name: str
+    category: str
+    budget: float
+    description: Optional[str] = None
+    website: Optional[str] = None
+
+
+class CampaignRequest(BaseModel):
+    business_id: str
+    influencer_id: str
+    title: str
+    description: str
+    budget: float
+    deadline: Optional[datetime] = None
+
+
+class MessageRequest(BaseModel):
+    campaign_id: str
+    sender_id: str
+    content: str
+
+
+# ── Health Check ────────────────────────────────────
+@app.get("/", tags=["Health"])
+def root():
+    """Root endpoint - API is running."""
+    return {
+        "message": "InfluenceHub API is running 🚀",
+        "version": "2.0.0",
+        "database": "SQL Server",
+        "docs": "/docs"
+    }
+
+
+@app.get("/health", tags=["Health"])
+def health_check():
+    """Health check endpoint."""
+    return {"status": "healthy", "database": "SQL Server"}
+
+
+# ════════════════════════════════════════════════════════════════════════════
+# ── AUTH ENDPOINTS (LOGIN & SIGNUP) ────────────────────────────────────────
+# ════════════════════════════════════════════════════════════════════════════
+
+@app.post("/api/auth/signup", tags=["Auth"])
+def signup(request: SignupRequest, db: Session = Depends(get_db)):
+    """
+    Register a new user (business, influencer, or admin).
+    After signup, user must complete profile registration.
+    """
+    # Check if user already exists
+    existing = db.query(User).filter(User.email == request.email).first()
+    if existing:
+        raise HTTPException(status_code=400, detail="Email already registered")
+
+    # Validate role
+    if request.role not in ["business", "influencer", "admin"]:
+        raise HTTPException(status_code=400, detail="Invalid role. Must be 'business', 'influencer', or 'admin'")
+
+    # Create new user
+    new_user = User(
+        id=str(uuid.uuid4()),
+        name=request.name,
+        email=request.email,
+        password=request.password,  # TODO: Hash with bcrypt in production
+        role=request.role,
+        status="active",
+        is_verified=False,
+        created_at=datetime.utcnow(),
+        updated_at=datetime.utcnow(),
+    )
+    db.add(new_user)
+    db.commit()
+    db.refresh(new_user)
+
+    return {
+        "message": "User created successfully",
+        "user_id": new_user.id,
+        "email": new_user.email,
+        "role": new_user.role,
+        "next_step": "Complete your profile registration"
+    }
+
+
+@app.post("/api/auth/login", tags=["Auth"])
+def login(request: LoginRequest, db: Session = Depends(get_db)):
+    """
+    Login user (business, influencer, or admin).
+    Returns user_id, role, and profile status.
+    """
+    # Special admin credentials
+    if request.email == "lokesh8374@gmail.com" and request.password == "Loke@8374":
+        return {
+            "message": "Admin login successful",
+            "user_id": "admin_001",
+            "email": request.email,
+            "name": "Admin",
+            "role": "admin",
+            "status": "verified",
+            "profile_status": "complete",
+            "next_step": "View dashboard"
+        }
+
+    # Find user by email
+    user = db.query(User).filter(User.email == request.email).first()
+    if not user:
+        raise HTTPException(status_code=401, detail="Invalid email or password")
+
+    # Verify password (In production, use bcrypt!)
+    if user.password != request.password:
+        raise HTTPException(status_code=401, detail="Invalid email or password")
+
+    # Check if profile is complete
+    profile_status = "incomplete"
+    if user.role == "influencer":
+        influencer = db.query(Influencer).filter(Influencer.user_id == user.id).first()
+        profile_status = "complete" if influencer else "incomplete"
+    elif user.role == "business":
+        business = db.query(Business).filter(Business.user_id == user.id).first()
+        profile_status = "complete" if business else "incomplete"
+
+    return {
+        "message": "Login successful",
+        "user_id": user.id,
+        "email": user.email,
+        "name": user.name,
+        "role": user.role,
+        "status": user.status,
+        "profile_status": profile_status,
+        "next_step": "Complete profile" if profile_status == "incomplete" else "View dashboard"
+    }
+
+
+# ════════════════════════════════════════════════════════════════════════════
+# ── PROFILE REGISTRATION (After Login) ────────────────────────────────────
+# ════════════════════════════════════════════════════════════════════════════
+
+@app.post("/api/influencers/register", tags=["Influencer Registration"])
+def register_influencer(request: InfluencerRegistration, db: Session = Depends(get_db)):
+    """
+    Complete influencer profile registration after login.
+    """
+    # Verify user exists and is an influencer
+    user = db.query(User).filter(User.id == request.user_id).first()
+    if not user or user.role != "influencer":
+        raise HTTPException(status_code=400, detail="User not found or not an influencer")
+
+    # Check if profile already exists
+    existing = db.query(Influencer).filter(Influencer.user_id == request.user_id).first()
+    if existing:
+        raise HTTPException(status_code=400, detail="Influencer profile already exists")
+
+    new_influencer = Influencer(
+        id=str(uuid.uuid4()),
+        user_id=request.user_id,
+        instagram_username=request.instagram_username,
+        followers=request.followers,
+        category=request.category,
+        location=request.location,
+        price_per_post=request.price_per_post,
+        bio=request.bio,
+        platform=request.platform,
+        engagement_rate=request.engagement_rate or 0.0,
+        is_ig_connected=False,
+        media_count=0,
+        is_platform_verified=False,
+        created_at=datetime.utcnow(),
+        updated_at=datetime.utcnow(),
+    )
+    db.add(new_influencer)
+    db.commit()
+    db.refresh(new_influencer)
+
+    return {
+        "message": "Influencer profile created successfully",
+        "influencer_id": new_influencer.id,
+        "user_id": request.user_id,
+        "next_step": "Browse business opportunities"
+    }
+
+
+@app.post("/api/businesses/register", tags=["Business Registration"])
+def register_business(request: BusinessRegistration, db: Session = Depends(get_db)):
+    """
+    Complete business profile registration after login.
+    """
+    # Verify user exists and is a business
+    user = db.query(User).filter(User.id == request.user_id).first()
+    if not user or user.role != "business":
+        raise HTTPException(status_code=400, detail="User not found or not a business user")
+
+    # Check if profile already exists
+    existing = db.query(Business).filter(Business.user_id == request.user_id).first()
+    if existing:
+        raise HTTPException(status_code=400, detail="Business profile already exists")
+
+    new_business = Business(
+        id=str(uuid.uuid4()),
+        user_id=request.user_id,
+        business_name=request.business_name,
+        category=request.category,
+        budget=request.budget,
+        description=request.description,
+        website=request.website,
+        created_at=datetime.utcnow(),
+        updated_at=datetime.utcnow(),
+    )
+    db.add(new_business)
+    db.commit()
+    db.refresh(new_business)
+
+    return {
+        "message": "Business profile created successfully",
+        "business_id": new_business.id,
+        "user_id": request.user_id,
+        "next_step": "Find influencers to collaborate with"
+    }
+
+
+# ════════════════════════════════════════════════════════════════════════════
+# ── VIEW MATCHING PROFILES ────────────────────────────────────────────────
+# ════════════════════════════════════════════════════════════════════════════
+
+@app.get("/api/influencers/for-business", tags=["Discovery"])
+def get_influencers_for_business(
+    category: Optional[str] = None,
+    location: Optional[str] = None,
+    min_followers: Optional[int] = None,
+    max_price: Optional[float] = None,
+    limit: int = 20,
+    db: Session = Depends(get_db)
+):
+    """
+    Business users view a curated list of influencers.
+    Filters: category, location, followers, price_per_post
+    """
+    query = db.query(Influencer)
+
+    if category:
+        query = query.filter(Influencer.category == category)
+    if location:
+        query = query.filter(Influencer.location == location)
+    if min_followers:
+        query = query.filter(Influencer.followers >= min_followers)
+    if max_price:
+        query = query.filter(Influencer.price_per_post <= max_price)
+
+    influencers = query.limit(limit).all()
+
+    result = []
+    for inf in influencers:
+        result.append({
+            "id": inf.id,
+            "user_id": inf.user_id,
+            "instagram_username": inf.instagram_username,
+            "followers": inf.followers,
+            "category": inf.category,
+            "location": inf.location,
+            "price_per_post": inf.price_per_post,
+            "engagement_rate": inf.engagement_rate,
+            "bio": inf.bio,
+            "platform": inf.platform,
+            "avatar_url": inf.avatar_url,
+            "is_platform_verified": inf.is_platform_verified,
+            "created_at": inf.created_at.isoformat() if inf.created_at else None,
+        })
+
+    return {"total": len(result), "influencers": result}
+
+
+@app.get("/api/influencers/{influencer_id}", tags=["Discovery"])
+def get_influencer_by_id(influencer_id: str, db: Session = Depends(get_db)):
+    """
+    Get a single influencer profile by their database ID.
+    """
+    inf = db.query(Influencer).filter(Influencer.id == influencer_id).first()
+    if not inf:
+        raise HTTPException(status_code=404, detail="Influencer not found")
+
+    return {
+        "id": inf.id,
+        "user_id": inf.user_id,
+        "instagram_username": inf.instagram_username,
+        "followers": inf.followers,
+        "category": inf.category,
+        "location": inf.location,
+        "price_per_post": inf.price_per_post,
+        "engagement_rate": inf.engagement_rate,
+        "bio": inf.bio,
+        "platform": inf.platform,
+        "avatar_url": inf.avatar_url,
+        "is_platform_verified": inf.is_platform_verified,
+        "created_at": inf.created_at.isoformat() if inf.created_at else None,
+    }
+
+
+@app.get("/api/businesses/for-influencer", tags=["Discovery"])
+def get_businesses_for_influencer(
+    category: Optional[str] = None,
+    min_budget: Optional[float] = None,
+    limit: int = 20,
+    db: Session = Depends(get_db)
+):
+    """
+    Influencer users view a curated list of businesses.
+    Filters: category, budget
+    """
+    query = db.query(Business)
+
+    if category:
+        query = query.filter(Business.category == category)
+    if min_budget:
+        query = query.filter(Business.budget >= min_budget)
+
+    businesses = query.limit(limit).all()
+
+    result = []
+    for biz in businesses:
+        result.append({
+            "id": biz.id,
+            "user_id": biz.user_id,
+            "business_name": biz.business_name,
+            "category": biz.category,
+            "budget": biz.budget,
+            "description": biz.description,
+            "website": biz.website,
+            "logo_url": biz.logo_url,
+            "created_at": biz.created_at.isoformat() if biz.created_at else None,
+        })
+
+    return {"total": len(result), "businesses": result}
+
+
+# ════════════════════════════════════════════════════════════════════════════
+# ── CAMPAIGN MANAGEMENT ────────────────────────────────────────────────────
+# ════════════════════════════════════════════════════════════════════════════
+
+@app.post("/api/campaigns/create", tags=["Campaigns"])
+def create_campaign(request: CampaignRequest, db: Session = Depends(get_db)):
+    """
+    Create a new campaign (Business sends to Influencer).
+    business_id can be the Business ID or the User ID.
+    Status starts as 'pending'.
+    """
+    # Resolve business_id: direct ID or via user_id
+    business = db.query(Business).filter(Business.id == request.business_id).first()
+    if not business:
+        business = db.query(Business).filter(Business.user_id == request.business_id).first()
+    if not business:
+        raise HTTPException(status_code=400, detail="Business not found. Please complete your business profile first.")
+
+    # Verify influencer exists
+    influencer = db.query(Influencer).filter(Influencer.id == request.influencer_id).first()
+    if not influencer:
+        raise HTTPException(status_code=400, detail="Influencer not found")
+
+    new_campaign = Campaign(
+        id=str(uuid.uuid4()),
+        business_id=business.id,
+        influencer_id=request.influencer_id,
+        title=request.title,
+        description=request.description,
+        budget=request.budget,
+        original_price=request.budget,
+        discounted_price=request.budget,
+        platform_fee=request.budget * 0.1,  # 10% platform fee
+        status="pending",
+        deadline=request.deadline,
+        created_at=datetime.utcnow(),
+        updated_at=datetime.utcnow(),
+    )
+    db.add(new_campaign)
+    db.commit()
+    db.refresh(new_campaign)
+
+    return {
+        "message": "Campaign created successfully",
+        "campaign_id": new_campaign.id,
+        "status": "pending",
+        "next_step": "Wait for influencer response or send message"
+    }
+
+
+@app.get("/api/campaigns/my-campaigns/{user_id}", tags=["Campaigns"])
+def get_my_campaigns(user_id: str, role: str = Query(...), db: Session = Depends(get_db)):
+    """
+    Get campaigns for current user (business or influencer).
+    """
+    user = db.query(User).filter(User.id == user_id).first()
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+
+    campaigns = []
+
+    if role == "business":
+        business = db.query(Business).filter(Business.user_id == user_id).first()
+        if business:
+            rows = db.query(Campaign).filter(Campaign.business_id == business.id).all()
+            for c in rows:
+                campaigns.append({
+                    "id": c.id,
+                    "business_id": c.business_id,
+                    "influencer_id": c.influencer_id,
+                    "title": c.title,
+                    "description": c.description,
+                    "budget": c.budget,
+                    "status": c.status,
+                    "deadline": c.deadline.isoformat() if c.deadline else None,
+                    "created_at": c.created_at.isoformat() if c.created_at else None,
+                })
+
+    elif role == "influencer":
+        influencer = db.query(Influencer).filter(Influencer.user_id == user_id).first()
+        if influencer:
+            rows = db.query(Campaign).filter(Campaign.influencer_id == influencer.id).all()
+            for c in rows:
+                campaigns.append({
+                    "id": c.id,
+                    "business_id": c.business_id,
+                    "influencer_id": c.influencer_id,
+                    "title": c.title,
+                    "description": c.description,
+                    "budget": c.budget,
+                    "status": c.status,
+                    "deadline": c.deadline.isoformat() if c.deadline else None,
+                    "created_at": c.created_at.isoformat() if c.created_at else None,
+                })
+
+    return {"total": len(campaigns), "campaigns": campaigns}
+
+
+@app.put("/api/campaigns/{campaign_id}/status", tags=["Campaigns"])
+def update_campaign_status(
+    campaign_id: str,
+    new_status: str,
+    db: Session = Depends(get_db)
+):
+    """
+    Update campaign status (influencer accepts/rejects).
+    Statuses: pending, accepted, rejected, active, completed
+    """
+    valid_statuses = ["pending", "accepted", "rejected", "active", "completed"]
+    if new_status not in valid_statuses:
+        raise HTTPException(status_code=400, detail=f"Invalid status. Must be one of: {valid_statuses}")
+
+    campaign = db.query(Campaign).filter(Campaign.id == campaign_id).first()
+    if not campaign:
+        raise HTTPException(status_code=404, detail="Campaign not found")
+
+    campaign.status = new_status
+    campaign.updated_at = datetime.utcnow()
+    db.commit()
+
+    return {
+        "message": f"Campaign status updated to {new_status}",
+        "campaign_id": campaign_id,
+        "status": new_status
+    }
+
+
+# ════════════════════════════════════════════════════════════════════════════
+# ── CAMPAIGN MESSAGES ──────────────────────────────────────────────────────
+# ════════════════════════════════════════════════════════════════════════════
+
+@app.post("/api/campaigns/{campaign_id}/messages", tags=["Messages"])
+def send_message(campaign_id: str, request: MessageRequest, db: Session = Depends(get_db)):
+    """
+    Send a message in a campaign (between business and influencer).
+    """
+    campaign = db.query(Campaign).filter(Campaign.id == campaign_id).first()
+    if not campaign:
+        raise HTTPException(status_code=404, detail="Campaign not found")
+
+    new_message = Message(
+        id=str(uuid.uuid4()),
+        campaign_id=campaign_id,
+        sender_id=request.sender_id,
+        content=request.content,
+        is_read=False,
+        created_at=datetime.utcnow(),
+    )
+    db.add(new_message)
+    db.commit()
+    db.refresh(new_message)
+
+    return {
+        "message": "Message sent successfully",
+        "message_id": new_message.id,
+        "campaign_id": campaign_id
+    }
+
+
+@app.get("/api/campaigns/{campaign_id}/messages", tags=["Messages"])
+def get_campaign_messages(campaign_id: str, limit: int = 50, db: Session = Depends(get_db)):
+    """
+    Get all messages for a campaign.
+    """
+    messages = (
+        db.query(Message)
+        .filter(Message.campaign_id == campaign_id)
+        .order_by(Message.created_at)
+        .limit(limit)
+        .all()
+    )
+
+    result = []
+    for msg in messages:
+        result.append({
+            "id": msg.id,
+            "campaign_id": msg.campaign_id,
+            "sender_id": msg.sender_id,
+            "content": msg.content,
+            "is_read": msg.is_read,
+            "created_at": msg.created_at.isoformat() if msg.created_at else None,
+        })
+
+    return {
+        "total": len(result),
+        "campaign_id": campaign_id,
+        "messages": result
+    }
+
+
+# ════════════════════════════════════════════════════════════════════════════
+# ── ADMIN DASHBOARD ────────────────────────────────════════════════════════
+# ════════════════════════════════════════════════════════════════════════════
+
+@app.get("/api/admin/dashboard", tags=["Admin"])
+def admin_dashboard(admin_id: str = "admin_001", db: Session = Depends(get_db)):
+    """
+    Admin dashboard - View all platform data.
+    """
+    total_users = db.query(User).count()
+    total_influencers = db.query(Influencer).count()
+    total_businesses = db.query(Business).count()
+    total_campaigns = db.query(Campaign).count()
+
+    influencer_users = db.query(User).filter(User.role == "influencer").count()
+    business_users = db.query(User).filter(User.role == "business").count()
+
+    campaign_breakdown = {}
+    for status in ["pending", "accepted", "rejected", "active", "completed"]:
+        campaign_breakdown[status] = db.query(Campaign).filter(Campaign.status == status).count()
+
+    return {
+        "admin_id": admin_id,
+        "timestamp": datetime.utcnow().isoformat(),
+        "platform_stats": {
+            "total_users": total_users,
+            "total_influencers": total_influencers,
+            "total_businesses": total_businesses,
+            "total_campaigns": total_campaigns,
+        },
+        "user_breakdown": {
+            "influencers": influencer_users,
+            "businesses": business_users,
+            "admins": 1
+        },
+        "campaign_breakdown": campaign_breakdown
+    }
+
+
+@app.get("/api/admin/earnings", tags=["Admin"])
+def admin_earnings(admin_id: str = "admin_001", db: Session = Depends(get_db)):
+    """
+    Admin view - Platform earnings from completed campaigns.
+    """
+    completed = db.query(Campaign).filter(Campaign.status == "completed").all()
+    total_earnings = sum(c.budget for c in completed)
+    total_campaigns = len(completed)
+
+    top_campaigns = sorted(
+        [{"campaign_id": c.id, "amount": c.budget, "title": c.title} for c in completed],
+        key=lambda x: x["amount"],
+        reverse=True
+    )[:10]
+
+    return {
+        "admin_id": admin_id,
+        "timestamp": datetime.utcnow().isoformat(),
+        "earnings_summary": {
+            "total_earnings": total_earnings,
+            "completed_campaigns": total_campaigns,
+            "average_per_campaign": total_earnings / total_campaigns if total_campaigns > 0 else 0
+        },
+        "top_campaigns": top_campaigns
+    }
+
+
+@app.get("/api/admin/stats", tags=["Admin"])
+def admin_platform_stats(admin_id: str = "admin_001", db: Session = Depends(get_db)):
+    """
+    Admin view - Overall platform statistics and reach metrics.
+    """
+    influencers = db.query(Influencer).all()
+    total_campaigns = db.query(Campaign).count()
+
+    total_followers = sum(i.followers or 0 for i in influencers)
+    total_engagement = sum(i.engagement_rate or 0 for i in influencers)
+    influencer_count = len(influencers)
+    avg_engagement = total_engagement / influencer_count if influencer_count > 0 else 0
+
+    return {
+        "admin_id": admin_id,
+        "timestamp": datetime.utcnow().isoformat(),
+        "reach_metrics": {
+            "total_followers_on_platform": total_followers,
+            "total_influencers": influencer_count,
+            "average_engagement_rate": round(avg_engagement, 2),
+            "estimated_monthly_reach": total_followers * (avg_engagement / 100) if avg_engagement > 0 else 0
+        },
+        "campaign_metrics": {
+            "total_campaigns": total_campaigns,
+            "completed_campaigns": db.query(Campaign).filter(Campaign.status == "completed").count(),
+            "active_campaigns": db.query(Campaign).filter(Campaign.status == "active").count(),
+            "pending_campaigns": db.query(Campaign).filter(Campaign.status == "pending").count(),
+        },
+        "growth_indicators": {
+            "status": "Growing ⬆️" if total_campaigns > 10 else "Developing"
+        }
+    }
+
+
+@app.get("/api/admin/all-users", tags=["Admin"])
+def get_all_users(admin_id: str = "admin_001", db: Session = Depends(get_db)):
+    """Admin: View all users."""
+    users = db.query(User).all()
+    result = []
+    for u in users:
+        result.append({
+            "id": u.id,
+            "name": u.name,
+            "email": u.email,
+            "role": u.role,
+            "status": u.status,
+            "is_verified": u.is_verified,
+            "created_at": u.created_at.isoformat() if u.created_at else None,
+        })
+    return {"total": len(result), "users": result}
+
+
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run(app, host="0.0.0.0", port=8000)
