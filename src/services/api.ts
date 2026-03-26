@@ -1,0 +1,291 @@
+/**
+ * API Service - Centralized connection to FastAPI backend
+ * Base URL: http://localhost:8000
+ */
+
+const API_BASE_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
+
+// ════════════════════════════════════════════════════════════════════════════
+// ── HELPER: Make API Requests ────────────────────────────────────────────
+// ════════════════════════════════════════════════════════════════════════════
+
+async function apiRequest<T>(
+  method: "GET" | "POST" | "PUT" | "DELETE",
+  endpoint: string,
+  data?: any
+): Promise<T> {
+  const url = `${API_BASE_URL}${endpoint}`;
+  const options: RequestInit = {
+    method,
+    headers: {
+      "Content-Type": "application/json",
+    },
+  };
+
+  if (data) {
+    options.body = JSON.stringify(data);
+  }
+
+  try {
+    const response = await fetch(url, options);
+
+    if (!response.ok) {
+      const error = await response.json();
+      throw new Error(error.detail || `API Error: ${response.status}`);
+    }
+
+    return await response.json();
+  } catch (error) {
+    console.error(`API Request Failed: ${method} ${endpoint}`, error);
+    throw error;
+  }
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+// ── AUTH SERVICES ────────────────────────────────────────────────────────
+// ════════════════════════════════════════════════════════════════════════════
+
+export async function signup(
+  name: string,
+  email: string,
+  password: string,
+  role: "business" | "influencer" | "admin"
+) {
+  return apiRequest<{
+    message: string;
+    user_id: string;
+    email: string;
+    role: string;
+    next_step: string;
+  }>("POST", "/api/auth/signup", {
+    name,
+    email,
+    password,
+    role,
+  });
+}
+
+export async function login(email: string, password: string) {
+  return apiRequest<{
+    message: string;
+    user_id: string;
+    email: string;
+    name: string;
+    role: string;
+    status: string;
+    profile_status: "complete" | "incomplete";
+    next_step: string;
+  }>("POST", "/api/auth/login", {
+    email,
+    password,
+  });
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+// ── INFLUENCER PROFILE SERVICES ──────────────────────────────────────────
+// ════════════════════════════════════════════════════════════════════════════
+
+export interface InfluencerProfile {
+  user_id: string;
+  instagram_username: string;
+  followers: number;
+  category: string;
+  location: string;
+  price_per_post: number;
+  bio: string;
+  platform: string;
+  engagement_rate?: number;
+}
+
+export async function registerInfluencer(influencer: InfluencerProfile) {
+  return apiRequest<{
+    message: string;
+    influencer_id: string;
+    user_id: string;
+    next_step: string;
+  }>("POST", "/api/influencers/register", influencer);
+}
+
+export async function getInfluencersForBusiness(filters?: {
+  category?: string;
+  location?: string;
+  min_followers?: number;
+  max_price?: number;
+  limit?: number;
+}) {
+  const params = new URLSearchParams();
+  if (filters?.category) params.append("category", filters.category);
+  if (filters?.location) params.append("location", filters.location);
+  if (filters?.min_followers) params.append("min_followers", String(filters.min_followers));
+  if (filters?.max_price) params.append("max_price", String(filters.max_price));
+  if (filters?.limit) params.append("limit", String(filters.limit));
+
+  return apiRequest<{
+    total: number;
+    influencers: any[];
+  }>("GET", `/api/influencers/for-business?${params.toString()}`);
+}
+
+export async function getInfluencerDetail(influencer_id: string) {
+  return apiRequest<any>("GET", `/api/influencers/${influencer_id}`);
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+// ── BUSINESS PROFILE SERVICES ────────────────────────────────────────────
+// ════════════════════════════════════════════════════════════════════════════
+
+export interface BusinessProfile {
+  user_id: string;
+  business_name: string;
+  category: string;
+  budget: number;
+  description?: string;
+  website?: string;
+}
+
+export async function registerBusiness(business: BusinessProfile) {
+  return apiRequest<{
+    message: string;
+    business_id: string;
+    user_id: string;
+    next_step: string;
+  }>("POST", "/api/businesses/register", business);
+}
+
+export async function getBusinessesForInfluencer(filters?: {
+  category?: string;
+  min_budget?: number;
+  limit?: number;
+}) {
+  const params = new URLSearchParams();
+  if (filters?.category) params.append("category", filters.category);
+  if (filters?.min_budget) params.append("min_budget", String(filters.min_budget));
+  if (filters?.limit) params.append("limit", String(filters.limit));
+
+  return apiRequest<{
+    total: number;
+    businesses: any[];
+  }>("GET", `/api/businesses/for-influencer?${params.toString()}`);
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+// ── CAMPAIGN SERVICES ────────────────────────────────────────────────────
+// ════════════════════════════════════════════════════════════════════════════
+
+export interface CampaignRequest {
+  business_id: string;
+  influencer_id: string;
+  title: string;
+  description: string;
+  budget: number;
+  deadline?: string;
+}
+
+export async function createCampaign(campaign: CampaignRequest) {
+  return apiRequest<{
+    message: string;
+    campaign_id: string;
+    status: string;
+    next_step: string;
+  }>("POST", "/api/campaigns/create", campaign);
+}
+
+export async function getMyCampaigns(user_id: string, role: "business" | "influencer") {
+  return apiRequest<{
+    total: number;
+    campaigns: any[];
+  }>("GET", `/api/campaigns/my-campaigns/${user_id}?role=${role}`);
+}
+
+export async function updateCampaignStatus(
+  campaign_id: string,
+  new_status: "pending" | "accepted" | "rejected" | "active" | "completed"
+) {
+  return apiRequest<{
+    message: string;
+    campaign_id: string;
+    status: string;
+  }>("PUT", `/api/campaigns/${campaign_id}/status?new_status=${new_status}`);
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+// ── MESSAGE SERVICES ────────────────────────────────────────────────────
+// ════════════════════════════════════════════════════════════════════════════
+
+export async function sendMessage(
+  campaign_id: string,
+  sender_id: string,
+  content: string
+) {
+  return apiRequest<{
+    message: string;
+    message_id: string;
+    campaign_id: string;
+  }>("POST", `/api/campaigns/${campaign_id}/messages`, {
+    campaign_id,
+    sender_id,
+    content,
+  });
+}
+
+export async function getCampaignMessages(campaign_id: string, limit: number = 50) {
+  return apiRequest<{
+    total: number;
+    campaign_id: string;
+    messages: any[];
+  }>("GET", `/api/campaigns/${campaign_id}/messages?limit=${limit}`);
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+// ── ADMIN SERVICES ────────────────────────────────────────────────────
+// ════════════════════════════════════════════════════════════════════════════
+
+export async function getAdminDashboard() {
+  return apiRequest<{
+    admin_id: string;
+    timestamp: string;
+    platform_stats: {
+      total_users: number;
+      total_influencers: number;
+      total_businesses: number;
+      total_campaigns: number;
+    };
+    user_breakdown: Record<string, number>;
+    campaign_breakdown: Record<string, number>;
+  }>("GET", "/api/admin/dashboard");
+}
+
+export async function getAdminEarnings() {
+  return apiRequest<{
+    admin_id: string;
+    timestamp: string;
+    earnings_summary: {
+      total_earnings: number;
+      completed_campaigns: number;
+      average_per_campaign: number;
+    };
+    top_campaigns: any[];
+  }>("GET", "/api/admin/earnings");
+}
+
+export async function getAdminStats() {
+  return apiRequest<{
+    admin_id: string;
+    timestamp: string;
+    reach_metrics: {
+      total_followers_on_platform: number;
+      total_influencers: number;
+      average_engagement_rate: number;
+      estimated_monthly_reach: number;
+    };
+    campaign_metrics: Record<string, number>;
+    growth_indicators: any;
+  }>("GET", "/api/admin/stats");
+}
+
+export async function getAllUsers() {
+  return apiRequest<{
+    total: number;
+    users: any[];
+  }>("GET", "/api/admin/all-users");
+}
