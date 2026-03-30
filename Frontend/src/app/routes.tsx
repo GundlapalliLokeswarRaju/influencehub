@@ -10,6 +10,8 @@ import { AdminDashboard } from "./pages/AdminDashboard";
 import { LoginPage } from "./pages/LoginPage";
 import { SignUpPage } from "./pages/SignUpPage";
 import { ProtectedRoute } from "./components/ProtectedRoute";
+import { BusinessProfilePage } from "./pages/BusinessProfilePage";
+import { InstagramCallback } from "./pages/InstagramCallback";
 
 export const router = createBrowserRouter([
   {
@@ -58,6 +60,22 @@ export const router = createBrowserRouter([
             <InfluencerDashboard />
           </ProtectedRoute>
         ),
+      },
+
+
+      {
+        path: "businesses/:id",
+        element: (
+          <ProtectedRoute allowedRoles={["influencer", "admin", "business"]}>
+            <BusinessProfilePage />
+          </ProtectedRoute>
+        ),
+      },
+
+      // ── GLOBAL CALLBACKS ───
+      {
+        path: "instagram/callback",
+        element: <InstagramCallback />,
       },
 
       // ── ADMIN only ──────────────────────────────────

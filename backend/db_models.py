@@ -16,6 +16,7 @@ class User(Base):
     email = Column(String(255), unique=True, index=True, nullable=False)
     password = Column(String(255), nullable=False)
     role = Column(String(50), nullable=False) # business, influencer, admin
+    phone = Column(String(20), nullable=True)
     status = Column(String(50), default="active")
     is_verified = Column(Boolean, default=False)
     avatar_url = Column(String(1000), nullable=True)
