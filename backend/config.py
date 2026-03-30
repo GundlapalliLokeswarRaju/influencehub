@@ -21,7 +21,7 @@ class Settings(BaseSettings):
     # Instagram
     instagram_app_id: str = ""
     instagram_app_secret: str = ""
-    instagram_redirect_uri: str = "http://localhost:8000/api/instagram/callback"
+    instagram_redirect_uri: str = "http://localhost/instagram/callback"
 
     # CORS
     frontend_url: str = "http://localhost:80"

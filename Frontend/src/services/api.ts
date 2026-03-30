@@ -49,7 +49,8 @@ export async function signup(
   name: string,
   email: string,
   password: string,
-  role: "business" | "influencer" | "admin"
+  role: "business" | "influencer" | "admin",
+  phone?: string
 ) {
   return apiRequest<{
     message: string;
@@ -62,6 +63,7 @@ export async function signup(
     email,
     password,
     role,
+    phone,
   });
 }
 
@@ -130,6 +132,23 @@ export async function getInfluencerDetail(influencer_id: string) {
   return apiRequest<any>("GET", `/api/influencers/${influencer_id}`);
 }
 
+export async function getMyInfluencerProfile(user_id: string) {
+  return apiRequest<{ status: string; influencer: any }>("GET", `/api/influencers/me/${user_id}`);
+}
+
+export async function getInstagramAuthUrl(user_id?: string) {
+  const url = user_id ? `/api/influencers/instagram/auth-url?user_id=${user_id}` : `/api/influencers/instagram/auth-url`;
+  return apiRequest<{ auth_url: string }>("GET", url);
+}
+
+export async function connectInstagram(code: string, user_id: string) {
+  return apiRequest<{ message: string; is_ig_connected: boolean }>(
+    "POST",
+    "/api/influencers/instagram/connect",
+    { code, user_id }
+  );
+}
+
 // ════════════════════════════════════════════════════════════════════════════
 // ── BUSINESS PROFILE SERVICES ────────────────────────────────────────────
 // ════════════════════════════════════════════════════════════════════════════
@@ -166,6 +185,21 @@ export async function getBusinessesForInfluencer(filters?: {
     total: number;
     businesses: any[];
   }>("GET", `/api/businesses/for-influencer?${params.toString()}`);
+}
+
+export async function getBusinessProfile(user_id: string) {
+  return apiRequest<{
+    id: string;
+    user_id: string;
+    business_name: string;
+    category: string;
+    budget: number;
+    description: string;
+    website?: string;
+    logo_url?: string;
+    is_verified?: boolean;
+    created_at: string;
+  }>("GET", `/api/businesses/${user_id}`);
 }
 
 // ════════════════════════════════════════════════════════════════════════════

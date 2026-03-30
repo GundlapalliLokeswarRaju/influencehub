@@ -369,30 +369,9 @@ export function LoginPage() {
                 RESTRICTED
               </span>
             </div>
-            <p style={{ fontSize: "0.78rem", color: "#888", margin: "0 0 12px", lineHeight: 1.5 }}>
-              Admin login uses the same form above. Click below to auto-fill admin credentials.
+            <p style={{ fontSize: "0.78rem", color: "#888", margin: 0, lineHeight: 1.5 }}>
+              Admin login uses the same form above. Please enter your restricted credentials to proceed.
             </p>
-            <button
-              type="button"
-              onClick={() => {
-                setEmail("lokesh8374@gmail.com");
-                setPassword("Loke@8374");
-              }}
-              style={{
-                width: "100%", padding: "10px",
-                background: "linear-gradient(135deg,#6C63FF,#a78bfa)",
-                color: "#fff", border: "none", borderRadius: 10,
-                fontFamily: "'Inter', sans-serif", fontWeight: 700,
-                fontSize: "0.85rem", cursor: "pointer",
-                display: "flex", alignItems: "center", justifyContent: "center", gap: 7,
-                boxShadow: "0 4px 12px rgba(108,99,255,0.25)",
-                transition: "all 0.2s",
-              }}
-              onMouseEnter={e => { e.currentTarget.style.boxShadow = "0 6px 18px rgba(108,99,255,0.4)"; }}
-              onMouseLeave={e => { e.currentTarget.style.boxShadow = "0 4px 12px rgba(108,99,255,0.25)"; }}
-            >
-              <Shield size={15} /> Fill Admin Credentials
-            </button>
           </div>
 
           {/* Sign up link */}

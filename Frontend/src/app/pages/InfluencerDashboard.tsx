@@ -1,9 +1,13 @@
 import { useState, useEffect } from "react";
+import { useNavigate } from "react-router";
 import {
   CheckCircle, XCircle, Eye, TrendingUp, Users,
-  Briefcase, IndianRupee, Bell, BarChart2, Loader2, RefreshCw, AlertTriangle, X,
+  Briefcase, IndianRupee, Bell, BarChart2, Loader2, RefreshCw, AlertTriangle, X, Instagram,
 } from "lucide-react";
-import { getMyCampaigns, updateCampaignStatus, registerInfluencer, getBusinessesForInfluencer } from "../../services/api";
+import { 
+  getMyCampaigns, updateCampaignStatus, registerInfluencer, 
+  getBusinessesForInfluencer, getInstagramAuthUrl, getMyInfluencerProfile 
+} from "../../services/api";
 
 function statusColors(status: string): { color: string; bg: string } {
   switch (status?.toLowerCase()) {
@@ -17,6 +21,7 @@ function statusColors(status: string): { color: string; bg: string } {
 }
 
 export function InfluencerDashboard() {
+  const navigate = useNavigate();
   const [campaigns,    setCampaigns]    = useState<any[]>([]);
   const [loading,      setLoading]      = useState(true);
   const [error,        setError]        = useState("");
@@ -24,6 +29,8 @@ export function InfluencerDashboard() {
   const [actionLoading, setActionLoading] = useState<string | null>(null);
   const [businesses, setBusinesses] = useState<any[]>([]);
   const [activeTab, setActiveTab] = useState<"overview" | "businesses">("overview");
+  const [fullProfile, setFullProfile] = useState<any>(null);
+  const [isConnectingIG, setIsConnectingIG] = useState(false);
 
   // Business profile setup state
   const [showSetup, setShowSetup] = useState(false);
@@ -44,7 +51,7 @@ export function InfluencerDashboard() {
 
   const userId   = localStorage.getItem("user_id") ?? "";
   const userName = localStorage.getItem("name")    ?? "Business";
-  const avatar   = `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(userName)}`;
+  const avatar   = fullProfile?.avatar_url || `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(userName)}`;
 
   useEffect(() => { fetchData(); }, []);
   useEffect(() => {
@@ -86,16 +93,42 @@ export function InfluencerDashboard() {
     setError("");
     try {
       if (!userId) throw new Error("Please log in to view your dashboard.");
-      const [res, bizRes] = await Promise.all([
+      const [res, bizRes, profileRes] = await Promise.all([
         getMyCampaigns(userId, "influencer"),
-        getBusinessesForInfluencer({ limit: 50 }).catch(() => ({ businesses: [] }))
+        getBusinessesForInfluencer({ limit: 50 }).catch(() => ({ businesses: [] })),
+        getMyInfluencerProfile(userId).catch(() => null)
       ]);
       setCampaigns(res.campaigns ?? []);
       setBusinesses(bizRes.businesses ?? []);
+      if (profileRes?.influencer) {
+        setFullProfile(profileRes.influencer);
+        // Sync profile status if needed
+        if (profileRes.status === "complete" && profileStatus !== "complete") {
+          setProfileStatus("complete");
+          localStorage.setItem("profile_status", "complete");
+        }
+      }
     } catch (e: any) {
       setError(e.message ?? "Failed to load dashboard.");
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function handleConnectInstagram() {
+    if (!userId) return;
+    setIsConnectingIG(true);
+    try {
+      const res = await getInstagramAuthUrl(userId);
+      if (res.auth_url) {
+        window.location.href = res.auth_url;
+      } else {
+        throw new Error("Could not retrieve Instagram Auth URL.");
+      }
+    } catch (err: any) {
+      setNotification(`⚠️ ${err.message || "Failed to start Instagram connection."}`);
+      setIsConnectingIG(false);
+      setTimeout(() => setNotification(null), 4000);
     }
   }
 
@@ -121,10 +154,10 @@ export function InfluencerDashboard() {
   }
 
   const stats = [
-    { label: "Total Campaigns",  value: String(campaigns.length), icon: <Briefcase size={22} color="#6C63FF" />, bg: "#EEF0FD", change: `${completedCount} completed` },
-    { label: "Total Earnings",   value: `₹${totalEarnings.toLocaleString()}`, icon: <IndianRupee size={22} color="#22c55e" />, bg: "#F0FDF4", change: "From completed" },
-    { label: "Active Campaigns", value: String(activeCampaigns.length), icon: <Users size={22} color="#FF6B6B" />, bg: "#FFF0F0", change: "Ongoing" },
-    { label: "Pending Requests", value: String(pendingRequests.length), icon: <TrendingUp size={22} color="#f59e0b" />, bg: "#FFFBEB", change: "Awaiting response" },
+    { label: "Total Campaigns",  value: String(campaigns.length), icon: <Briefcase size={22} color="#6366f1" />, bg: "#f5f3ff", color: "#6366f1", change: `${completedCount} completed` },
+    { label: "Total Earnings",   value: `₹${totalEarnings.toLocaleString()}`, icon: <IndianRupee size={22} color="#10b981" />, bg: "#f0fdf4", color: "#10b981", change: "Verified Income" },
+    { label: "Active Campaigns", value: String(activeCampaigns.length), icon: <Users size={22} color="#f43f5e" />, bg: "#fff1f2", color: "#f43f5e", change: "Ongoing Growth" },
+    { label: "Pending Requests", value: String(pendingRequests.length), icon: <TrendingUp size={22} color="#f59e0b" />, bg: "#fffbeb", color: "#f59e0b", change: "Awaiting review" },
   ];
 
   if (loading) {
@@ -308,36 +341,45 @@ export function InfluencerDashboard() {
       )}
 
       {/* Header */}
-      <div style={{ background: "linear-gradient(135deg, #FF6B6B 0%, #ff8e53 100%)", padding: "32px 16px", position: "relative", overflow: "hidden" }}>
-        <div style={{ position: "absolute", top: -60, right: -60, width: 240, height: 240, borderRadius: "50%", background: "rgba(255,255,255,0.1)", pointerEvents: "none" }} />
-        <div style={{ maxWidth: 1280, margin: "0 auto", padding: "0 8px" }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 14 }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
-              <div style={{ padding: 3, background: "rgba(255,255,255,0.3)", borderRadius: "50%" }}>
-                <img src={avatar} alt={userName} style={{ width: 52, height: 52, borderRadius: "50%", objectFit: "cover", border: "3px solid rgba(255,255,255,0.8)", display: "block" }} />
+      <div style={{ 
+        background: "linear-gradient(135deg, #6366f1 0%, #4f46e5 50%, #312e81 100%)", 
+        padding: "48px 20px 80px", 
+        position: "relative", 
+        overflow: "hidden",
+        marginBottom: "-40px" 
+      }}>
+        {/* Decorative elements */}
+        <div style={{ position: "absolute", top: -100, right: -100, width: 300, height: 300, borderRadius: "50%", background: "radial-gradient(circle, rgba(255,255,255,0.15) 0%, transparent 70%)", pointerEvents: "none" }} />
+        <div style={{ position: "absolute", bottom: -50, left: "10%", width: 200, height: 200, borderRadius: "50%", background: "radial-gradient(circle, rgba(99,102,241,0.4) 0%, transparent 70%)", pointerEvents: "none" }} />
+        
+        <div style={{ maxWidth: 1200, margin: "0 auto", position: "relative", zIndex: 1 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 24 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 20 }}>
+              <div style={{ position: "relative" }}>
+                <div style={{ padding: 4, background: "rgba(255,255,255,0.2)", backdropFilter: "blur(10px)", borderRadius: "50%", boxShadow: "0 8px 32px rgba(0,0,0,0.2)" }}>
+                  <img src={avatar} alt={userName} style={{ width: 72, height: 72, borderRadius: "50%", objectFit: "cover", border: "4px solid rgba(255,255,255,1)", display: "block" }} />
+                </div>
+                <div style={{ position: "absolute", bottom: 4, right: 4, width: 22, height: 22, background: "#22c55e", borderRadius: "50%", border: "3px solid #6366f1", boxShadow: "0 2px 8px rgba(0,0,0,0.2)" }} />
               </div>
               <div>
-                <p style={{ color: "rgba(255,255,255,0.8)", margin: "0 0 3px", fontSize: "0.85rem" }}>Welcome back 👋</p>
-                <h1 style={{ fontFamily: "'Poppins', sans-serif", fontWeight: 700, color: "#fff", fontSize: "clamp(1.2rem, 3vw, 1.75rem)", margin: 0, lineHeight: 1.2 }}>
+                <p style={{ color: "rgba(255,255,255,0.7)", margin: "0 0 4px", fontSize: "0.95rem", fontWeight: 500, letterSpacing: "0.02em" }}>Welcome back, Creator ✨</p>
+                <h1 style={{ fontFamily: "'Poppins', sans-serif", fontWeight: 800, color: "#fff", fontSize: "clamp(1.5rem, 4vw, 2.2rem)", margin: 0, lineHeight: 1.1, letterSpacing: "-0.02em" }}>
                   {userName}
                 </h1>
               </div>
             </div>
 
-            <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
+            <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center" }}>
               {profileStatus === "complete" && (
-                <button onClick={() => setShowSetup(true)} style={{ background: "rgba(255,255,255,0.2)", backdropFilter: "blur(8px)", border: "1px solid rgba(255,255,255,0.3)", borderRadius: 12, padding: "10px 16px", display: "flex", alignItems: "center", gap: 8, cursor: "pointer", color: "#fff", fontFamily: "'Inter', sans-serif", fontWeight: 600, fontSize: "0.88rem" }}>
-                  <Briefcase size={16} /> Edit Profile
+                <button onClick={() => setShowSetup(true)} style={{ background: "rgba(255,255,255,0.1)", backdropFilter: "blur(12px)", border: "1px solid rgba(255,255,255,0.25)", borderRadius: 14, padding: "12px 20px", display: "flex", alignItems: "center", gap: 10, cursor: "pointer", color: "#fff", fontFamily: "'Inter', sans-serif", fontWeight: 600, fontSize: "0.9rem", transition: "all 0.2s" }} onMouseEnter={e => e.currentTarget.style.background = "rgba(255,255,255,0.2)"} onMouseLeave={e => e.currentTarget.style.background = "rgba(255,255,255,0.1)"}>
+                  <Briefcase size={18} /> Edit Profile
                 </button>
               )}
-              <button onClick={fetchData} style={{ background: "rgba(255,255,255,0.2)", backdropFilter: "blur(8px)", border: "1px solid rgba(255,255,255,0.3)", borderRadius: 12, padding: "10px 16px", display: "flex", alignItems: "center", gap: 8, cursor: "pointer", color: "#fff", fontFamily: "'Inter', sans-serif", fontWeight: 600, fontSize: "0.88rem" }}>
-                <RefreshCw size={16} /> Refresh
-              </button>
-              <div style={{ backgroundColor: "rgba(255,255,255,0.2)", backdropFilter: "blur(8px)", borderRadius: 12, padding: "10px 16px", display: "flex", alignItems: "center", gap: 8, cursor: "pointer", position: "relative" }}>
-                <Bell size={18} color="#fff" />
-                <span style={{ color: "#fff", fontWeight: 600, fontSize: "0.88rem" }}>Notifications</span>
+              <div style={{ backgroundColor: "rgba(255,255,255,0.1)", backdropFilter: "blur(12px)", border: "1px solid rgba(255,255,255,0.25)", borderRadius: 14, padding: "12px 20px", display: "flex", alignItems: "center", gap: 10, cursor: "pointer", position: "relative", color: "#fff" }} onMouseEnter={e => e.currentTarget.style.background = "rgba(255,255,255,0.2)"} onMouseLeave={e => e.currentTarget.style.background = "rgba(255,255,255,0.1)"}>
+                <Bell size={18} />
+                <span style={{ fontWeight: 600, fontSize: "0.9rem" }}>Alerts</span>
                 {pendingRequests.length > 0 && (
-                  <span style={{ position: "absolute", top: 6, right: 6, backgroundColor: "#1a1a2e", color: "#fff", width: 18, height: 18, borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "0.65rem", fontWeight: 700 }}>
+                  <span style={{ position: "absolute", top: -8, right: -8, backgroundColor: "#ef4444", color: "#fff", padding: "2px 8px", borderRadius: 10, fontSize: "0.75rem", fontWeight: 700, boxShadow: "0 4px 12px rgba(239,68,68,0.4)" }}>
                     {pendingRequests.length}
                   </span>
                 )}
@@ -358,14 +400,14 @@ export function InfluencerDashboard() {
       {/* Body */}
       <div className="dashboard-body">
         {/* Navigation Tabs */}
-        <div style={{ display: "flex", gap: 6, marginBottom: 20, background: "#fff", borderRadius: 14, padding: "6px", boxShadow: "0 4px 20px rgba(0,0,0,0.06)", border: "1px solid rgba(108,99,255,0.06)", width: "fit-content" }}>
+        <div style={{ display: "flex", gap: 8, marginBottom: 32, background: "rgba(255,255,255,0.8)", backdropFilter: "blur(20px)", borderRadius: 18, padding: "8px", boxShadow: "0 10px 40px rgba(0,0,0,0.08)", border: "1px solid rgba(255,255,255,1)", width: "fit-content", position: "relative", zIndex: 10 }}>
           {([
-            { key: "overview", label: "My Campaigns", icon: <Briefcase size={15} /> },
-            { key: "businesses", label: "Find Businesses", icon: <Users size={15} /> },
+            { key: "overview", label: "Dashboard",   icon: <Briefcase size={16} /> },
+            { key: "businesses", label: "Explore Brands", icon: <Users size={16} /> },
           ] as const).map(t => (
             <button key={t.key}
               onClick={() => setActiveTab(t.key)}
-              style={{ padding: "9px 20px", borderRadius: 10, border: "none", background: activeTab === t.key ? "linear-gradient(135deg,#6C63FF,#a78bfa)" : "transparent", color: activeTab === t.key ? "#fff" : "#888", fontFamily: "'Inter', sans-serif", fontWeight: 600, fontSize: "0.88rem", cursor: "pointer", display: "flex", alignItems: "center", gap: 7, transition: "all 0.2s" }}>
+              style={{ padding: "12px 24px", borderRadius: 14, border: "none", background: activeTab === t.key ? "linear-gradient(135deg, #6366f1, #4f46e5)" : "transparent", color: activeTab === t.key ? "#fff" : "#64748b", fontFamily: "'Inter', sans-serif", fontWeight: 700, fontSize: "0.92rem", cursor: "pointer", display: "flex", alignItems: "center", gap: 8, transition: "all 0.3s cubic-bezier(0.4, 0, 0.2, 1)", boxShadow: activeTab === t.key ? "0 8px 20px rgba(99,102,241,0.35)" : "none" }}>
               {t.icon} {t.label}
             </button>
           ))}
@@ -373,22 +415,108 @@ export function InfluencerDashboard() {
 
         {activeTab === "overview" && (
           <>
+            {/* Instagram Connection Banner */}
+            {profileStatus === "complete" && !fullProfile?.is_ig_connected && (
+              <div style={{ 
+                background: "linear-gradient(135deg, #FFFCF0, #FFF5F2)", 
+                border: "1px solid #FFE4D6", 
+                borderRadius: 18, 
+                padding: "20px 24px", 
+                marginBottom: 24,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                flexWrap: "wrap",
+                gap: 16,
+                boxShadow: "0 4px 15px rgba(255, 107, 107, 0.05)"
+              }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
+                  <div style={{ 
+                    width: 54, height: 54, borderRadius: 16, 
+                    background: "linear-gradient(135deg, #833ab4, #fd1d1d, #fcb045)",
+                    display: "flex", alignItems: "center", justifyContent: "center",
+                    boxShadow: "0 4px 12px rgba(253, 29, 29, 0.2)"
+                  }}>
+                    <Instagram size={28} color="#fff" />
+                  </div>
+                  <div>
+                    <h3 style={{ margin: "0 0 4px", fontSize: "1.05rem", fontWeight: 700, color: "#333", fontFamily: "'Poppins', sans-serif" }}>
+                      Connect your Instagram
+                    </h3>
+                    <p style={{ margin: 0, color: "#666", fontSize: "0.88rem", lineHeight: 1.4 }}>
+                      Unlock live metrics and show brands you're verified. 
+                      Linked accounts get <strong>3x more</strong> partnership requests.
+                    </p>
+                  </div>
+                </div>
+                <button 
+                  onClick={handleConnectInstagram}
+                  disabled={isConnectingIG}
+                  style={{ 
+                    background: "linear-gradient(135deg, #833ab4, #fd1d1d)", 
+                    color: "#fff", border: "none", borderRadius: 12, 
+                    padding: "12px 24px", fontWeight: 700, fontSize: "0.9rem",
+                    cursor: isConnectingIG ? "not-allowed" : "pointer",
+                    display: "flex", alignItems: "center", gap: 8,
+                    boxShadow: "0 4px 14px rgba(253, 29, 29, 0.3)",
+                    transition: "transform 0.2s"
+                  }}
+                  onMouseEnter={e => e.currentTarget.style.transform = "scale(1.03)"}
+                  onMouseLeave={e => e.currentTarget.style.transform = "scale(1)"}
+                >
+                  {isConnectingIG ? <Loader2 size={18} style={{ animation: "spin 1s linear infinite" }} /> : <Eye size={18} />}
+                  Connect Now
+                </button>
+              </div>
+            )}
+
+            {fullProfile?.is_ig_connected && (
+               <div style={{ 
+                background: "#f0fdf4", 
+                border: "1px solid #dcfce7", 
+                borderRadius: 18, 
+                padding: "14px 20px", 
+                marginBottom: 24,
+                display: "flex",
+                alignItems: "center",
+                gap: 12
+              }}>
+                <div style={{ 
+                  width: 32, height: 32, borderRadius: "50%", 
+                  background: "#22c55e",
+                  display: "flex", alignItems: "center", justifyContent: "center"
+                }}>
+                  <Instagram size={16} color="#fff" />
+                </div>
+                <div>
+                  <span style={{ color: "#166534", fontWeight: 600, fontSize: "0.85rem" }}>
+                    Instagram Connected
+                  </span>
+                  <span style={{ color: "#166534", marginLeft: 8, fontSize: "0.8rem", opacity: 0.8 }}>
+                    @{fullProfile.instagram_username}
+                  </span>
+                </div>
+              </div>
+            )}
+
         {/* Stats */}
         <div className="dashboard-stats-grid">
           {stats.map(stat => (
             <div
               key={stat.label}
-              style={{ backgroundColor: "#fff", borderRadius: 18, padding: "20px", boxShadow: "0 4px 20px rgba(0,0,0,0.06)", border: "1px solid rgba(108,99,255,0.06)", transition: "transform 0.2s, box-shadow 0.2s" }}
-              onMouseEnter={e => { (e.currentTarget as HTMLDivElement).style.transform = "translateY(-3px)"; (e.currentTarget as HTMLDivElement).style.boxShadow = "0 12px 32px rgba(0,0,0,0.1)"; }}
-              onMouseLeave={e => { (e.currentTarget as HTMLDivElement).style.transform = "translateY(0)"; (e.currentTarget as HTMLDivElement).style.boxShadow = "0 4px 20px rgba(0,0,0,0.06)"; }}
+              style={{ backgroundColor: "#fff", borderRadius: 24, padding: "28px 24px", boxShadow: "0 10px 40px rgba(0,0,0,0.04)", border: "1px solid rgba(99,102,241,0.08)", transition: "all 0.3s" }}
+              onMouseEnter={e => { (e.currentTarget as HTMLDivElement).style.transform = "translateY(-6px)"; (e.currentTarget as HTMLDivElement).style.boxShadow = "0 20px 60px rgba(99,102,241,0.12)"; (e.currentTarget as HTMLDivElement).style.borderColor = "rgba(99,102,241,0.2)"; }}
+              onMouseLeave={e => { (e.currentTarget as HTMLDivElement).style.transform = "translateY(0)"; (e.currentTarget as HTMLDivElement).style.boxShadow = "0 10px 40px rgba(0,0,0,0.04)"; (e.currentTarget as HTMLDivElement).style.borderColor = "rgba(99,102,241,0.08)"; }}
             >
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 10 }}>
-                <div style={{ width: 46, height: 46, borderRadius: 14, backgroundColor: stat.bg, display: "flex", alignItems: "center", justifyContent: "center" }}>{stat.icon}</div>
-                <BarChart2 size={16} color="#ccc" />
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 16 }}>
+                <div style={{ width: 54, height: 54, borderRadius: 18, backgroundColor: stat.bg, display: "flex", alignItems: "center", justifyContent: "center", boxShadow: `0 8px 20px ${stat.bg}` }}>{stat.icon}</div>
+                <div style={{ width: 8, height: 8, borderRadius: "50%", backgroundColor: stat.color || "#ccc" }} />
               </div>
-              <p style={{ fontFamily: "'Poppins', sans-serif", fontWeight: 700, color: "#1a1a2e", fontSize: "clamp(1.2rem, 2vw, 1.5rem)", margin: "0 0 2px" }}>{stat.value}</p>
-              <p style={{ color: "#888", fontSize: "0.78rem", margin: "0 0 4px" }}>{stat.label}</p>
-              <p style={{ color: "#22c55e", fontSize: "0.72rem", margin: 0, fontWeight: 500 }}>{stat.change}</p>
+              <p style={{ fontFamily: "'Poppins', sans-serif", fontWeight: 800, color: "#1e293b", fontSize: "1.75rem", margin: "0 0 2px", letterSpacing: "-0.03em" }}>{stat.value}</p>
+              <p style={{ color: "#64748b", fontSize: "0.88rem", fontWeight: 600, margin: "0 0 8px" }}>{stat.label}</p>
+              <div style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "4px 10px", borderRadius: 8, fontSize: "0.75rem", fontWeight: 700, backgroundColor: "#f0fdf4", color: "#10b981" }}>
+                <TrendingUp size={12} /> {stat.change}
+              </div>
             </div>
           ))}
         </div>
@@ -396,69 +524,66 @@ export function InfluencerDashboard() {
         {/* Two-col: pending requests + active campaigns */}
         <div className="dashboard-two-col">
           {/* Pending Campaign Requests */}
-          <div style={{ backgroundColor: "#fff", borderRadius: 20, padding: "20px", boxShadow: "0 4px 20px rgba(0,0,0,0.06)", border: "1px solid rgba(108,99,255,0.06)" }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 18 }}>
-              <h3 style={{ fontFamily: "'Poppins', sans-serif", fontWeight: 600, color: "#1a1a2e", margin: 0, display: "flex", alignItems: "center", gap: 8, fontSize: "1rem" }}>
-                <span style={{ width: 4, height: 18, backgroundColor: "#FF6B6B", borderRadius: 2, display: "inline-block" }} />
-                Campaign Requests
+          <div style={{ backgroundColor: "#fff", borderRadius: 28, padding: "28px", boxShadow: "0 10px 40px rgba(0,0,0,0.04)", border: "1px solid rgba(99,102,241,0.08)" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 24 }}>
+              <h3 style={{ fontFamily: "'Poppins', sans-serif", fontWeight: 700, color: "#1e293b", margin: 0, display: "flex", alignItems: "center", gap: 10, fontSize: "1.1rem", letterSpacing: "-0.01em" }}>
+                <span style={{ width: 6, height: 22, background: "linear-gradient(to bottom, #FF6B6B, #ff8e53)", borderRadius: 10, display: "inline-block" }} />
+                New Requests
               </h3>
               {pendingRequests.length > 0 && (
-                <span style={{ backgroundColor: "#FFF0F0", color: "#FF6B6B", padding: "3px 10px", borderRadius: 20, fontSize: "0.72rem", fontWeight: 700 }}>
-                  {pendingRequests.length} New
+                <span style={{ backgroundColor: "#fdf2f2", color: "#f87171", padding: "4px 12px", borderRadius: 10, fontSize: "0.75rem", fontWeight: 800, textTransform: "uppercase", letterSpacing: "0.05em" }}>
+                  {pendingRequests.length} Waiting
                 </span>
               )}
             </div>
 
             {pendingRequests.length === 0 ? (
-              <div style={{ textAlign: "center", padding: "36px 20px", color: "#aaa" }}>
-                <div style={{ fontSize: "2.5rem", marginBottom: 10 }}>🎉</div>
-                <p style={{ fontFamily: "'Poppins', sans-serif", color: "#555", fontWeight: 500, margin: "0 0 4px" }}>All caught up!</p>
-                <p style={{ fontSize: "0.85rem", margin: 0 }}>No pending requests at the moment.</p>
+              <div style={{ textAlign: "center", padding: "48px 20px" }}>
+                <div style={{ width: 80, height: 80, borderRadius: "50%", background: "#f8fafc", display: "flex", alignItems: "center", justifyContent: "center", margin: "0 auto 16px" }}>
+                  <Briefcase size={32} color="#cbd5e1" />
+                </div>
+                <p style={{ fontFamily: "'Poppins', sans-serif", color: "#64748b", fontWeight: 600, margin: "0 0 4px", fontSize: "1rem" }}>All caught up!</p>
+                <p style={{ color: "#94a3b8", fontSize: "0.88rem", margin: 0 }}>No pending requests at the moment.</p>
               </div>
             ) : (
-              <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+              <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
                 {pendingRequests.map(req => (
                   <div
                     key={req.id}
-                    style={{ border: "1.5px solid #f0f0f0", borderRadius: 16, padding: "16px", transition: "border-color 0.2s" }}
-                    onMouseEnter={e => (e.currentTarget.style.borderColor = "rgba(108,99,255,0.28)")}
-                    onMouseLeave={e => (e.currentTarget.style.borderColor = "#f0f0f0")}
+                    style={{ background: "#fcfdff", border: "1.5px solid #f1f5f9", borderRadius: 20, padding: "20px", transition: "all 0.3s ease" }}
+                    onMouseEnter={e => { e.currentTarget.style.borderColor = "#6366f1"; e.currentTarget.style.boxShadow = "0 8px 24px rgba(99,102,241,0.08)"; }}
+                    onMouseLeave={e => { e.currentTarget.style.borderColor = "#f1f5f9"; e.currentTarget.style.boxShadow = "none"; }}
                   >
-                    <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 10 }}>
-                      <div style={{ width: 38, height: 38, borderRadius: 12, backgroundColor: "#F5F6FA", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "1.1rem", flexShrink: 0 }}>
-                        💼
+                    <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 14 }}>
+                      <div style={{ width: 44, height: 44, borderRadius: 14, background: "linear-gradient(135deg, #f8fafc, #f1f5f9)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "1.2rem", flexShrink: 0, boxShadow: "inset 0 2px 4px rgba(0,0,0,0.02)" }}>
+                        ✨
                       </div>
                       <div style={{ flex: 1, overflow: "hidden" }}>
-                        <p style={{ fontFamily: "'Poppins', sans-serif", fontWeight: 600, color: "#333", margin: 0, fontSize: "0.88rem", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                        <p style={{ fontFamily: "'Poppins', sans-serif", fontWeight: 700, color: "#1e293b", margin: 0, fontSize: "0.95rem", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                           {req.title ?? "Campaign Request"}
                         </p>
-                        {req.deadline && <p style={{ color: "#888", fontSize: "0.75rem", margin: "2px 0 0" }}>Deadline: {new Date(req.deadline).toLocaleDateString()}</p>}
+                        {req.deadline && <p style={{ color: "#64748b", fontSize: "0.78rem", fontWeight: 500, margin: "2px 0 0" }}>Start Date: {new Date(req.deadline).toLocaleDateString()}</p>}
                       </div>
-                      <span style={{ backgroundColor: "#FFFBEB", color: "#f59e0b", padding: "3px 10px", borderRadius: 20, fontSize: "0.72rem", fontWeight: 700, flexShrink: 0 }}>
-                        ₹{(req.budget ?? 0).toLocaleString()}
-                      </span>
+                      <div style={{ textAlign: "right" }}>
+                        <p style={{ margin: 0, color: "#10b981", fontWeight: 800, fontSize: "1rem" }}>₹{(req.budget ?? 0).toLocaleString()}</p>
+                        <p style={{ margin: 0, color: "#94a3b8", fontSize: "0.7rem", fontWeight: 700, textTransform: "uppercase" }}>Fixed Pay</p>
+                      </div>
                     </div>
 
-                    {req.description && <p style={{ color: "#666", fontSize: "0.83rem", lineHeight: 1.65, margin: "0 0 12px" }}>{req.description}</p>}
-
-                    <div style={{ display: "flex", gap: 8 }}>
+                    <div style={{ display: "flex", gap: 10 }}>
                       <button
                         onClick={() => handleAction(req.id, "accepted")}
                         disabled={actionLoading === req.id}
-                        style={{ flex: 1, padding: "9px 12px", background: "linear-gradient(135deg, #22c55e, #16a34a)", color: "#fff", border: "none", borderRadius: 10, fontFamily: "'Inter', sans-serif", fontWeight: 600, fontSize: "0.82rem", cursor: actionLoading === req.id ? "not-allowed" : "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: 6, opacity: actionLoading === req.id ? 0.7 : 1, transition: "transform 0.2s", minHeight: "auto" }}
-                        onMouseEnter={e => (e.currentTarget.style.transform = "translateY(-1px)")}
-                        onMouseLeave={e => (e.currentTarget.style.transform = "translateY(0)")}
+                        style={{ flex: 1.5, padding: "12px", background: "linear-gradient(135deg, #6366f1, #4f46e5)", color: "#fff", border: "none", borderRadius: 12, fontFamily: "'Inter', sans-serif", fontWeight: 700, fontSize: "0.85rem", cursor: actionLoading === req.id ? "not-allowed" : "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: 8, boxShadow: "0 4px 12px rgba(99,102,241,0.3)" }}
                       >
-                        <CheckCircle size={14} /> Accept
+                        <CheckCircle size={16} /> Accept
                       </button>
                       <button
                         onClick={() => handleAction(req.id, "rejected")}
                         disabled={actionLoading === req.id}
-                        style={{ flex: 1, padding: "9px 12px", background: "none", color: "#FF6B6B", border: "1.5px solid #FF6B6B", borderRadius: 10, fontFamily: "'Inter', sans-serif", fontWeight: 600, fontSize: "0.82rem", cursor: actionLoading === req.id ? "not-allowed" : "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: 6, transition: "background 0.2s", minHeight: "auto", opacity: actionLoading === req.id ? 0.7 : 1 }}
-                        onMouseEnter={e => (e.currentTarget.style.backgroundColor = "#FFF0F0")}
-                        onMouseLeave={e => (e.currentTarget.style.backgroundColor = "transparent")}
+                        style={{ flex: 1, padding: "12px", background: "#fff", color: "#ef4444", border: "1.5px solid #fecaca", borderRadius: 12, fontFamily: "'Inter', sans-serif", fontWeight: 700, fontSize: "0.85rem", cursor: actionLoading === req.id ? "not-allowed" : "pointer" }}
                       >
-                        <XCircle size={14} /> Decline
+                         Decline
                       </button>
                     </div>
                   </div>
@@ -537,14 +662,15 @@ export function InfluencerDashboard() {
         </div>
 
         {profileStatus === "incomplete" && (
-          <div style={{ marginTop: 24, background: "linear-gradient(135deg, #6C63FF, #a78bfa)", borderRadius: 20, padding: "24px", display: "flex", justifyContent: "space-between", alignItems: "center", boxShadow: "0 8px 32px rgba(108,99,255,0.25)", flexWrap: "wrap", gap: 16 }}>
-            <div>
-              <p style={{ color: "rgba(255,255,255,0.8)", margin: "0 0 4px", fontSize: "0.85rem" }}>Grow your presence</p>
-              <h3 style={{ fontFamily: "'Poppins', sans-serif", fontWeight: 700, color: "#fff", margin: "0 0 6px", fontSize: "1rem" }}>Complete your profile to get more campaigns!</h3>
-              <p style={{ color: "rgba(255,255,255,0.75)", margin: 0, fontSize: "0.85rem" }}>Add your media kit and link your Instagram account to attract premium brands.</p>
+          <div style={{ marginTop: 32, background: "linear-gradient(135deg, #1e1b4b, #312e81)", borderRadius: 28, padding: "40px", position: "relative", overflow: "hidden", display: "flex", justifyContent: "space-between", alignItems: "center", boxShadow: "0 20px 60px rgba(49,46,129,0.3)", flexWrap: "wrap", gap: 32 }}>
+            <div style={{ position: "absolute", top: -40, right: -40, width: 200, height: 200, borderRadius: "50%", background: "rgba(99,102,241,0.15)", filter: "blur(40px)", pointerEvents: "none" }} />
+            <div style={{ flex: 1, minWidth: 260, position: "relative", zIndex: 1 }}>
+              <div style={{ display: "inline-block", padding: "4px 12px", borderRadius: 10, background: "rgba(99,102,241,0.2)", color: "#818cf8", fontSize: "0.75rem", fontWeight: 800, textTransform: "uppercase", marginBottom: 12, letterSpacing: "0.05em" }}>Level Up Your Profile</div>
+              <h3 style={{ fontFamily: "'Poppins', sans-serif", fontWeight: 800, color: "#fff", margin: "0 0 10px", fontSize: "1.5rem", letterSpacing: "-0.01em" }}>Ready to attract premium brands?</h3>
+              <p style={{ color: "rgba(255,255,255,0.65)", margin: 0, fontSize: "1rem", lineHeight: 1.6 }}>Complete your professional profile and link your Instagram to unlock exclusive campaign opportunities.</p>
             </div>
-            <button onClick={() => setShowSetup(true)} style={{ padding: "12px 24px", backgroundColor: "#fff", color: "#6C63FF", border: "none", borderRadius: 12, fontFamily: "'Inter', sans-serif", fontWeight: 700, fontSize: "0.9rem", cursor: "pointer", whiteSpace: "nowrap", boxShadow: "0 4px 14px rgba(0,0,0,0.1)", transition: "transform 0.2s" }} onMouseEnter={e => (e.currentTarget.style.transform = "translateY(-2px)")} onMouseLeave={e => (e.currentTarget.style.transform = "translateY(0)")}>
-              Complete Profile →
+            <button onClick={() => setShowSetup(true)} style={{ position: "relative", zIndex: 1, padding: "16px 40px", background: "#fff", color: "#312e81", border: "none", borderRadius: 16, fontFamily: "'Inter', sans-serif", fontWeight: 800, fontSize: "1rem", cursor: "pointer", whiteSpace: "nowrap", boxShadow: "0 10px 30px rgba(0,0,0,0.15)", transition: "all 0.3s" }} onMouseEnter={e => { e.currentTarget.style.transform = "translateY(-4px)"; e.currentTarget.style.boxShadow = "0 15px 40px rgba(0,0,0,0.25)"; }} onMouseLeave={e => { e.currentTarget.style.transform = "translateY(0)"; e.currentTarget.style.boxShadow = "0 10px 30px rgba(0,0,0,0.15)"; }}>
+              Complete Now →
             </button>
           </div>
         )}
@@ -593,9 +719,11 @@ export function InfluencerDashboard() {
                         <span style={{ fontSize: "0.85rem", color: "#f59e0b", fontWeight: 700 }}>₹{(biz.budget || 5000).toLocaleString()}</span>
                       </div>
 
-                      <button style={{ width: "100%", padding: "10px", background: "none", color: "#6C63FF", border: "2px solid #6C63FF", borderRadius: 10, fontFamily: "'Inter', sans-serif", fontWeight: 600, fontSize: "0.85rem", cursor: "pointer", transition: "all 0.2s" }}
-                        onMouseEnter={e => { e.currentTarget.style.background = "#6C63FF"; e.currentTarget.style.color = "#fff"; }}
-                        onMouseLeave={e => { e.currentTarget.style.background = "none"; e.currentTarget.style.color = "#6C63FF"; }}
+                      <button 
+                        onClick={() => navigate(`/businesses/${biz.id}`)}
+                        style={{ width: "100%", padding: "10px", background: "none", color: "#6366f1", border: "2px solid #6366f1", borderRadius: 10, fontFamily: "'Inter', sans-serif", fontWeight: 600, fontSize: "0.85rem", cursor: "pointer", transition: "all 0.2s" }}
+                        onMouseEnter={e => { e.currentTarget.style.background = "#6366f1"; e.currentTarget.style.color = "#fff"; }}
+                        onMouseLeave={e => { e.currentTarget.style.background = "none"; e.currentTarget.style.color = "#6366f1"; }}
                       >
                         View Profile
                       </button>

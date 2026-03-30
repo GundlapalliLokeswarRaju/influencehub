@@ -43,6 +43,7 @@ class SignupRequest(BaseModel):
     name: str
     email: str
     password: str
+    phone: Optional[str] = None
     role: str  # business, influencer, admin
 
 
@@ -125,6 +126,7 @@ def signup(request: SignupRequest, db: Session = Depends(get_db)):
         name=request.name,
         email=request.email,
         password=request.password,  # TODO: Hash with bcrypt in production
+        phone=request.phone,
         role=request.role,
         status="active",
         is_verified=False,
@@ -150,8 +152,10 @@ def login(request: LoginRequest, db: Session = Depends(get_db)):
     Login user (business, influencer, or admin).
     Returns user_id, role, and profile status.
     """
+    email_clean = request.email.strip().lower()
+    
     # Special admin credentials
-    if request.email == "lokesh8374@gmail.com" and request.password == "Loke@8374":
+    if email_clean in ["lokesh8374@gmail.com", "glokesh8374@gmail.com"] and request.password == "Loke@8374":
         return {
             "message": "Admin login successful",
             "user_id": "admin_001",
@@ -194,8 +198,102 @@ def login(request: LoginRequest, db: Session = Depends(get_db)):
 
 
 # ════════════════════════════════════════════════════════════════════════════
-# ── PROFILE REGISTRATION (After Login) ────────────────────────────────────
+# ── PROFILE REGISTRATION & INSTAGRAM OAUTH ────────────────────────────────
 # ════════════════════════════════════════════════════════════════════════════
+
+class InstagramConnectRequest(BaseModel):
+    code: str
+    user_id: str
+
+@app.get("/api/influencers/instagram/auth-url", tags=["Instagram Auth"])
+def get_instagram_auth_url(user_id: Optional[str] = None):
+    """
+    Returns the Instagram authorization URL for the frontend to redirect to.
+    Passes the user_id (or 'signup') as the 'state' parameter.
+    """
+    if not settings.instagram_app_id:
+        raise HTTPException(status_code=500, detail="Instagram App ID not configured in backend.")
+        
+    state = user_id if user_id else "signup"
+    auth_url = (
+        f"https://api.instagram.com/oauth/authorize"
+        f"?client_id={settings.instagram_app_id}"
+        f"&redirect_uri={settings.instagram_redirect_uri}"
+        f"&scope=user_profile,user_media"
+        f"&response_type=code"
+        f"&state={state}"
+    )
+    return {"auth_url": auth_url}
+
+import httpx
+
+@app.post("/api/influencers/instagram/connect", tags=["Instagram Auth"])
+async def connect_instagram(request: InstagramConnectRequest, db: Session = Depends(get_db)):
+    """
+    Receives the Instagram authorization code from frontend and exchanges it for an access token.
+    Updates the influencer's profile status.
+    """
+    influencer = db.query(Influencer).filter(Influencer.user_id == request.user_id).first()
+    if not influencer:
+        raise HTTPException(status_code=404, detail="Influencer profile not found. Please complete profile setup first.")
+
+    if not settings.instagram_app_secret or not settings.instagram_app_id:
+        raise HTTPException(status_code=500, detail="Instagram credentials missing in backend environment.")
+
+    # Exchange code for access token
+    async with httpx.AsyncClient() as client:
+        res = await client.post("https://api.instagram.com/oauth/access_token", data={
+            "client_id": settings.instagram_app_id,
+            "client_secret": settings.instagram_app_secret,
+            "grant_type": "authorization_code",
+            "redirect_uri": settings.instagram_redirect_uri,
+            "code": request.code,
+        })
+        
+        if res.status_code != 200:
+            error_data = res.json()
+            raise HTTPException(status_code=400, detail=f"Failed to connect Instagram: {error_data.get('error_message', 'Unknown error')}")
+            
+        token_data = res.json()
+        access_token = token_data.get("access_token")
+        ig_user_id = token_data.get("user_id")
+        
+        if not access_token:
+            raise HTTPException(status_code=400, detail="Failed to retrieve access token from Instagram")
+
+        # Step 3: Fetch Extended Profile Details (Username, Media Count, and Profile Pic if available)
+        # Note: Instagram Basic Display API has limited fields. 
+        # For Professional/Business accounts, we use the Graph API.
+        try:
+            profile_res = await client.get(
+                f"https://graph.instagram.com/me?fields=id,username,account_type,media_count&access_token={access_token}"
+            )
+            if profile_res.status_code == 200:
+                p_data = profile_res.json()
+                influencer.instagram_username = p_data.get("username", influencer.instagram_username)
+                influencer.media_count = p_data.get("media_count", 0)
+                
+                # Attempt to get a profile picture. 
+                # Since IG Basic API is restrictive, we can sometimes use external avatars based on username 
+                # or fetch specific fields if it's a Business/Creator account.
+                # For now, we'll use a high-quality initial-based avatar or the one from User if set.
+                if not influencer.avatar_url:
+                    influencer.avatar_url = f"https://api.dicebear.com/7.x/avataaars/svg?seed={influencer.instagram_username}"
+                    # Sync to User table as well
+                    user = db.query(User).filter(User.id == influencer.user_id).first()
+                    if user:
+                        user.avatar_url = influencer.avatar_url
+        except Exception as e:
+            print(f"DEBUG: Failed to fetch extended IG profile: {e}")
+
+        # Save to influencer
+        influencer.ig_access_token = access_token
+        influencer.is_ig_connected = True
+        influencer.updated_at = datetime.utcnow()
+        db.commit()
+
+    return {"message": "Instagram connected successfully!", "is_ig_connected": True}
+
 
 @app.post("/api/influencers/register", tags=["Influencer Registration"])
 def register_influencer(request: InfluencerRegistration, db: Session = Depends(get_db)):
@@ -279,9 +377,35 @@ def register_business(request: BusinessRegistration, db: Session = Depends(get_d
     }
 
 
-# ════════════════════════════════════════════════════════════════════════════
-# ── VIEW MATCHING PROFILES ────────────────────────────────────────────────
-# ════════════════════════════════════════════════════════════════════════════
+# ── VIEW PROFILES ───
+
+@app.get("/api/influencers/me/{user_id}", tags=["Discovery"])
+def get_my_influencer_profile(user_id: str, db: Session = Depends(get_db)):
+    """
+    Get the influencer's own profile by their user_id.
+    """
+    inf = db.query(Influencer).filter(Influencer.user_id == user_id).first()
+    if not inf:
+        return {"status": "incomplete", "influencer": None}
+        
+    return {
+        "status": "complete",
+        "influencer": {
+            "id": inf.id,
+            "user_id": inf.user_id,
+            "instagram_username": inf.instagram_username,
+            "followers": inf.followers,
+            "category": inf.category,
+            "location": inf.location,
+            "price_per_post": inf.price_per_post,
+            "engagement_rate": inf.engagement_rate,
+            "bio": inf.bio,
+            "platform": inf.platform,
+            "is_ig_connected": inf.is_ig_connected,
+            "is_platform_verified": inf.is_platform_verified,
+        }
+    }
+
 
 @app.get("/api/influencers/for-business", tags=["Discovery"])
 def get_influencers_for_business(
@@ -391,6 +515,38 @@ def get_businesses_for_influencer(
         })
 
     return {"total": len(result), "businesses": result}
+
+
+@app.get("/api/businesses/{business_id}", tags=["Discovery"])
+def get_business_profile(business_id: str, db: Session = Depends(get_db)):
+    """
+    Get detailed profile for a specific business.
+    """
+    print(f"DEBUG: Looking for business with ID: {business_id}")
+    biz = db.query(Business).filter(Business.id == business_id).first()
+    
+    if not biz:
+        print(f"DEBUG: Business with ID {business_id} NOT FOUND in Business table.")
+        # Try looking by user_id just in case
+        biz_by_user = db.query(Business).filter(Business.user_id == business_id).first()
+        if biz_by_user:
+            print(f"DEBUG: Found business by USER_ID {business_id} instead!")
+            biz = biz_by_user
+    
+    if not biz:
+        raise HTTPException(status_code=404, detail="Business not found")
+
+    return {
+        "id": biz.id,
+        "user_id": biz.user_id,
+        "business_name": biz.business_name,
+        "category": biz.category,
+        "budget": biz.budget,
+        "description": biz.description,
+        "website": biz.website,
+        "logo_url": biz.logo_url,
+        "created_at": biz.created_at.isoformat() if biz.created_at else None,
+    }
 
 
 # ════════════════════════════════════════════════════════════════════════════
@@ -703,4 +859,4 @@ def get_all_users(admin_id: str = "admin_001", db: Session = Depends(get_db)):
 
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run(app, host="0.0.0.0", port=8000)
+    uvicorn.run("main:app", host="0.0.0.0", port=8000, reload=True)
