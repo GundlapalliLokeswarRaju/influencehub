@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef, CSSProperties, FormEvent } from "react";
 import { useNavigate } from "react-router";
 import {
   Search, TrendingUp, Users, Briefcase, ChevronDown, Star,
@@ -10,7 +10,13 @@ import {
   getMyCampaigns,
   getAdminStats,
   registerBusiness,
+  getAIRecommendations,
+  getAIChatResponse,
 } from "../../services/api";
+import { motion, AnimatePresence } from "motion/react";
+import { 
+  Sparkles, MessageCircle, Send as SendIcon, Trash2, Bot, User as UserIcon
+} from "lucide-react";
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 const CATEGORIES  = ["All", "Food", "Fitness", "Fashion", "Travel", "Beauty", "Technology", "Lifestyle", "Art & Design", "Sports", "Gaming", "Education"];
@@ -83,6 +89,8 @@ export function BusinessUserDashboard() {
 
   // Data
   const [influencers,  setInfluencers]  = useState<any[]>([]);
+  const [recommendations, setRecommendations] = useState<any[]>([]);
+  const [recoLoading, setRecoLoading] = useState(false);
   const [campaigns,    setCampaigns]    = useState<any[]>([]);
   const [platformStats, setPlatformStats] = useState<any>(null);
   const [loading,      setLoading]      = useState(true);
@@ -125,6 +133,20 @@ export function BusinessUserDashboard() {
       if (userId) {
         const campRes = await getMyCampaigns(userId, "business").catch(() => ({ campaigns: [] }));
         setCampaigns(campRes.campaigns ?? []);
+
+        // AI Recommendations
+        if (localStorage.getItem("profile_status") === "complete") {
+          setRecoLoading(true);
+          getAIRecommendations(userId)
+            .then(res => {
+              setRecommendations((res.recommendations ?? []).map(r => ({
+                ...normalise(r),
+                aiMatchReason: r.ai_match_reason
+              })));
+            })
+            .catch(console.error)
+            .finally(() => setRecoLoading(false));
+        }
       }
       setLastUpdated(new Date());
     } catch (e: any) {
@@ -146,7 +168,7 @@ export function BusinessUserDashboard() {
   }, [fetchAll]);
 
   // ── Profile setup ──────────────────────────────────────────────────────────
-  async function handleSetupSubmit(e: React.FormEvent) {
+  async function handleSetupSubmit(e: FormEvent) {
     e.preventDefault();
     if (!setupData.business_name.trim()) return;
     setSetupLoading(true);
@@ -259,13 +281,13 @@ export function BusinessUserDashboard() {
   }
 
   // ── Styles ─────────────────────────────────────────────────────────────────
-  const selStyle: React.CSSProperties = {
+  const selStyle: CSSProperties = {
     width: "100%", padding: "10px 32px 10px 14px", borderRadius: 10,
     border: "1.5px solid #e5e7eb", backgroundColor: "#F5F6FA", color: "#333",
     fontFamily: "'Inter', sans-serif", fontSize: "0.88rem", fontWeight: 500,
     appearance: "none", cursor: "pointer", outline: "none", transition: "border-color 0.2s",
   };
-  const inputStyle: React.CSSProperties = {
+  const inputStyle: CSSProperties = {
     width: "100%", padding: "11px 14px", border: "2px solid #eee", borderRadius: 10,
     fontSize: "0.9rem", fontFamily: "'Inter', sans-serif", outline: "none", boxSizing: "border-box",
   };
@@ -516,6 +538,34 @@ export function BusinessUserDashboard() {
               )}
             </div>
 
+            {/* AI Recommendations Section */}
+            {recommendations.length > 0 && activeTab === "influencers" && (
+              <div style={{ marginBottom: 30, animation: "fadeInUp 0.4s ease" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 16 }}>
+                  <div style={{ padding: "6px 12px", background: "linear-gradient(135deg, #FFD700, #FFA500)", borderRadius: 20, display: "flex", alignItems: "center", gap: 6, boxShadow: "0 4px 12px rgba(255,215,0,0.3)" }}>
+                    <Zap size={14} color="#fff" />
+                    <span style={{ color: "#fff", fontWeight: 800, fontSize: "0.75rem", letterSpacing: "0.02em" }}>AI RECOMMENDED</span>
+                  </div>
+                  <h3 style={{ fontFamily: "'Poppins', sans-serif", fontWeight: 700, color: "#1a1a2e", fontSize: "1.1rem", margin: 0 }}>Smart Matches for Your Brand</h3>
+                </div>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))", gap: 20 }}>
+                  {recommendations.slice(0, 3).map(inf => (
+                    <div key={`reco-${inf.id}`} style={{ position: "relative" }}>
+                      <InfluencerCard inf={inf} navigate={navigate} profileStatus={profileStatus} onSetupNeeded={() => setShowSetup(true)} onToast={toast} />
+                      {inf.aiMatchReason && (
+                        <div style={{ position: "absolute", bottom: 85, left: 16, right: 16, background: "rgba(255,255,255,0.95)", backdropFilter: "blur(4px)", padding: "8px 12px", borderRadius: 12, borderLeft: "4px solid #FFA500", boxShadow: "0 4px 12px rgba(0,0,0,0.1)", zIndex: 2 }}>
+                          <p style={{ margin: 0, fontSize: "0.72rem", color: "#555", fontWeight: 500, fontStyle: "italic", lineHeight: 1.3 }}>
+                            ✨ &ldquo;{inf.aiMatchReason}&rdquo;
+                          </p>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+                <div style={{ height: 1.5, background: "linear-gradient(90deg, rgba(108,99,255,0.1), rgba(108,99,255,0.02))", marginTop: 30 }}></div>
+              </div>
+            )}
+
             {/* Results header */}
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16, flexWrap: "wrap", gap: 10 }}>
               <p style={{ color: "#555", fontFamily: "'Inter', sans-serif", fontWeight: 500, fontSize: "0.9rem", margin: 0 }}>
@@ -612,42 +662,10 @@ export function BusinessUserDashboard() {
                 )}
               </div>
             ) : (
-              <div style={{ overflowX: "auto", borderRadius: 12 }}>
-                <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 480 }}>
-                  <thead>
-                    <tr>
-                      {["Campaign", "Budget", "Status", "Created", "Action"].map(h => (
-                        <th key={h} style={{ padding: "9px 12px", textAlign: "left", fontSize: "0.68rem", fontWeight: 700, color: "#aaa", letterSpacing: "0.05em", textTransform: "uppercase", borderBottom: "1px solid #f0f0f0", whiteSpace: "nowrap" }}>{h}</th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filteredCampaigns.map((c, i) => {
-                      const sc = statusColor(c.status);
-                      return (
-                        <tr key={c.id ?? i} style={{ borderBottom: i < filteredCampaigns.length - 1 ? "1px solid #f8f8f8" : "none", transition: "background 0.15s" }}
-                          onMouseEnter={e => (e.currentTarget.style.backgroundColor = "#fafafa")}
-                          onMouseLeave={e => (e.currentTarget.style.backgroundColor = "transparent")}>
-                          <td style={{ padding: "12px", fontSize: "0.85rem", color: "#333", fontWeight: 500, maxWidth: 200, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{c.title ?? "Untitled"}</td>
-                          <td style={{ padding: "12px", fontSize: "0.85rem", color: "#22c55e", fontWeight: 700 }}>₹{(c.budget ?? 0).toLocaleString()}</td>
-                          <td style={{ padding: "12px" }}>
-                            <span style={{ background: sc.bg, color: sc.color, padding: "3px 10px", borderRadius: 20, fontSize: "0.72rem", fontWeight: 700, textTransform: "capitalize" }}>
-                              {c.status === "active" && "● "}{c.status ?? "unknown"}
-                            </span>
-                          </td>
-                          <td style={{ padding: "12px", fontSize: "0.78rem", color: "#aaa", whiteSpace: "nowrap" }}>
-                            {c.created_at ? new Date(c.created_at).toLocaleDateString() : "—"}
-                          </td>
-                          <td style={{ padding: "12px" }}>
-                            <button style={{ display: "flex", alignItems: "center", gap: 4, padding: "5px 12px", borderRadius: 8, border: "1.5px solid #6C63FF", background: "transparent", color: "#6C63FF", fontFamily: "'Inter', sans-serif", fontWeight: 600, fontSize: "0.75rem", cursor: "pointer", minHeight: "auto" }}>
-                              <Eye size={12} /> View
-                            </button>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
+              <div style={{ display: "flex", flexDirection: "column", gap: 32 }}>
+                {filteredCampaigns.map((c, i) => (
+                  <CampaignInfoCard key={c.id ?? i} campaign={c} />
+                ))}
               </div>
             )}
           </div>
@@ -681,6 +699,244 @@ export function BusinessUserDashboard() {
               <LayoutDashboard size={15} /> View All Influencers
             </button>
           </div>
+        </div>
+      </div>
+
+      {/* ── AI CHAT BOT ─────────────────────────────────────────────────── */}
+      <FloatingAIChatBot businessId={userId} />
+    </div>
+  );
+}
+
+// ─── Floating AI Chat Bot Component ──────────────────────────────────────────
+function FloatingAIChatBot({ businessId }: { businessId: string }) {
+  const [isOpen, setIsOpen] = useState(false);
+  const [messages, setMessages] = useState<{ role: "user" | "model"; content: string }[]>([
+    { role: "model", content: "Hello! I'm your InfluenceHub AI Growth Expert. How can I help you scale your business today?" }
+  ]);
+  const [input, setInput] = useState("");
+  const [isLoading, setIsLoading] = useState(false);
+  const scrollRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (scrollRef.current) {
+      scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+    }
+  }, [messages]);
+
+  async function handleSend() {
+    if (!input.trim() || isLoading) return;
+    const userMsg = input.trim();
+    setInput("");
+    setMessages(prev => [...prev, { role: "user", content: userMsg }]);
+    setIsLoading(true);
+
+    try {
+      const res = await getAIChatResponse(businessId, userMsg, messages);
+      setMessages(prev => [...prev, { role: "model", content: res.reply }]);
+    } catch (err) {
+      setMessages(prev => [...prev, { role: "model", content: "I apologize, but I'm having trouble connecting right now. Please try again in a moment." }]);
+    } finally {
+      setIsLoading(false);
+    }
+  }
+
+  return (
+    <>
+      <style>{`
+        .chat-bubble { max-width: 85%; padding: 12px 16px; border-radius: 16px; font-size: 0.88rem; line-height: 1.5; font-family: 'Inter', sans-serif; position: relative; }
+        .chat-bubble-user { background: #6C63FF; color: #fff; border-bottom-right-radius: 4px; align-self: flex-end; }
+        .chat-bubble-model { background: #f0f2f5; color: #1a1a2e; border-bottom-left-radius: 4px; align-self: flex-start; }
+        .chat-input:focus { outline: none; border-color: #6C63FF !important; }
+        .typing-dot { width: 6px; height: 6px; background: #aaa; border-radius: 50%; display: inline-block; animation: bounce 1.4s infinite ease-in-out; }
+        @keyframes bounce { 0%, 80%, 100% { transform: scale(0); } 40% { transform: scale(1.0); } }
+      `}</style>
+
+      {/* Floating Button */}
+      <motion.button
+        whileHover={{ scale: 1.1, rotate: 5 }}
+        whileTap={{ scale: 0.9 }}
+        onClick={() => setIsOpen(!isOpen)}
+        style={{
+          position: "fixed", bottom: 24, right: 24, width: 64, height: 64,
+          borderRadius: "50%", background: "linear-gradient(135deg, #6C63FF, #a78bfa)",
+          color: "#fff", border: "none", cursor: "pointer", zIndex: 1000,
+          display: "flex", alignItems: "center", justifyContent: "center",
+          boxShadow: "0 8px 32px rgba(108,99,255,0.4)",
+        }}
+      >
+        {isOpen ? <X size={28} /> : <Sparkles size={28} />}
+        {!isOpen && (
+          <motion.div
+            initial={{ opacity: 0, x: -10 }}
+            animate={{ opacity: 1, x: 0 }}
+            transition={{ delay: 1 }}
+            style={{ position: "absolute", right: 80, background: "#fff", color: "#6C63FF", padding: "8px 16px", borderRadius: 12, boxShadow: "0 4px 12px rgba(0,0,0,0.1)", whiteSpace: "nowrap", border: "1px solid #EEF0FD", fontSize: "0.85rem", fontWeight: 700 }}
+          >
+            Need growth advice? ✨
+          </motion.div>
+        )}
+      </motion.button>
+
+      {/* Chat Window */}
+      <AnimatePresence>
+        {isOpen && (
+          <motion.div
+            initial={{ opacity: 0, scale: 0.8, y: 100, transformOrigin: "bottom right" }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.8, y: 100 }}
+            style={{
+              position: "fixed", bottom: 100, right: 24, width: "min(400px, calc(100vw - 48px))",
+              height: "min(600px, calc(100vh - 150px))", background: "rgba(255, 255, 255, 0.92)",
+              backdropFilter: "blur(12px)", borderRadius: 24, zIndex: 1000,
+              boxShadow: "0 24px 60px rgba(0,0,0,0.15)", border: "1px solid rgba(255,255,255,0.5)",
+              display: "flex", flexDirection: "column", overflow: "hidden"
+            }}
+          >
+            {/* Header */}
+            <div style={{ background: "linear-gradient(135deg, #6C63FF, #a78bfa)", padding: "20px 24px", color: "#fff", display: "flex", alignItems: "center", gap: 12 }}>
+              <div style={{ width: 44, height: 44, borderRadius: "50%", background: "rgba(255,255,255,0.2)", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                <Bot size={24} />
+              </div>
+              <div>
+                <h4 style={{ margin: 0, fontFamily: "'Poppins', sans-serif", fontWeight: 700, fontSize: "1rem" }}>AI Strategy Expert</h4>
+                <p style={{ margin: 0, fontSize: "0.72rem", opacity: 0.8, display: "flex", alignItems: "center", gap: 4 }}>
+                  <span style={{ width: 6, height: 6, borderRadius: "50%", background: "#22c55e" }} /> Online & Ready to Help
+                </p>
+              </div>
+              <button 
+                onClick={() => setMessages([{ role: "model", content: "Hello! I'm your InfluenceHub AI Growth Expert. How can I help you scale your business today?" }])}
+                style={{ marginLeft: "auto", background: "none", border: "none", color: "#fff", opacity: 0.7, cursor: "pointer", padding: 4 }}
+              >
+                <Trash2 size={18} />
+              </button>
+            </div>
+
+            {/* Messages Area */}
+            <div ref={scrollRef} style={{ flex: 1, padding: 20, overflowY: "auto", display: "flex", flexDirection: "column", gap: 16 }}>
+              {messages.map((m, i) => (
+                <motion.div 
+                  key={i} 
+                  initial={{ opacity: 0, y: 10 }} 
+                  animate={{ opacity: 1, y: 0 }}
+                  style={{ alignSelf: m.role === "user" ? "flex-end" : "flex-start", maxWidth: "85%", display: "flex", gap: 8, flexDirection: m.role === "user" ? "row-reverse" : "row" }}
+                >
+                  <div style={{ width: 28, height: 28, borderRadius: "50%", background: m.role === "user" ? "#EEF0FD" : "#6C63FF22", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, marginTop: 4 }}>
+                    {m.role === "user" ? <UserIcon size={14} color="#6C63FF" /> : <Bot size={14} color="#6C63FF" />}
+                  </div>
+                  <div className={`chat-bubble chat-bubble-${m.role}`}>
+                    {m.content.split('\n').map((line, idx) => (
+                      <p key={idx} style={{ margin: line.trim() ? "0" : "8px 0" }}>{line}</p>
+                    ))}
+                  </div>
+                </motion.div>
+              ))}
+              {isLoading && (
+                <div style={{ alignSelf: "flex-start", background: "#f0f2f5", padding: "12px 16px", borderRadius: "16px 16px 16px 4px", display: "flex", gap: 4 }}>
+                  <div className="typing-dot" style={{ animationDelay: "0s" }} />
+                  <div className="typing-dot" style={{ animationDelay: "0.2s" }} />
+                  <div className="typing-dot" style={{ animationDelay: "0.4s" }} />
+                </div>
+              )}
+            </div>
+
+            {/* Input Area */}
+            <div style={{ padding: 20, borderTop: "1px solid #eee", background: "#fff" }}>
+              <div style={{ display: "flex", gap: 10, background: "#f5f6fa", padding: "6px 6px 6px 16px", borderRadius: 16, border: "1px solid #eee" }}>
+                <input
+                  className="chat-input"
+                  value={input}
+                  onChange={e => setInput(e.target.value)}
+                  onKeyDown={e => e.key === "Enter" && handleSend()}
+                  placeholder="Ask about strategy, marketing, growth..."
+                  style={{ flex: 1, border: "none", background: "transparent", fontSize: "0.85rem", fontFamily: "'Inter', sans-serif" }}
+                />
+                <button
+                  onClick={handleSend}
+                  disabled={!input.trim() || isLoading}
+                  style={{
+                    width: 40, height: 40, borderRadius: 12, border: "none",
+                    background: input.trim() ? "linear-gradient(135deg, #6C63FF, #a78bfa)" : "#ccc",
+                    color: "#fff", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center",
+                    boxShadow: input.trim() ? "0 4px 12px rgba(108,99,255,0.3)" : "none",
+                    transition: "all 0.2s"
+                  }}
+                >
+                  <SendIcon size={18} />
+                </button>
+              </div>
+              <p style={{ margin: "10px 0 0", fontSize: "0.6rem", textAlign: "center", color: "#aaa", textTransform: "uppercase", letterSpacing: "0.05em" }}>
+                AI Model: Gemini 1.5 Flash • Powered by InfluenceHub
+              </p>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </>
+  );
+}
+
+// ─── Campaign Info Card & Tracker ──────────────────────────────────────────────
+function CampaignInfoCard({ campaign }: { campaign: any }) {
+  const steps = [
+    { id: "awaiting_admin", label: "Requested", icon: <Send size={14} /> },
+    { id: "admin_vetted", label: "Admin Vetted", icon: <Users size={14} /> },
+    { id: "influencer_contacted", label: "Contacting", icon: <SendIcon size={14} /> },
+    { id: "influencer_accepted", label: "Inf. Accepted", icon: <CheckCircle size={14} /> },
+    { id: "proposal_moved", label: "Final Proposal", icon: <Zap size={14} /> },
+    { id: "active", label: "Live", icon: <TrendingUp size={14} /> },
+  ];
+
+  const currentIdx = steps.findIndex(s => s.id === (campaign.admin_status || "awaiting_admin"));
+  const finalIdx = (campaign.status === "active" || campaign.status === "completed") ? 5 : currentIdx;
+
+  return (
+    <div style={{ backgroundColor: "#fafaff", border: "1px solid #eee", borderRadius: 20, padding: 24, animation: "fadeInUp 0.3s ease" }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 24, flexWrap: "wrap", gap: 12 }}>
+        <div>
+          <h4 style={{ margin: "0 0 4px", fontFamily: "'Poppins', sans-serif", fontSize: "1.1rem", color: "#1a1a2e" }}>{campaign.title}</h4>
+          <p style={{ margin: 0, fontSize: "0.82rem", color: "#888" }}>Budget: <strong style={{ color: "#22c55e" }}>₹{campaign.budget?.toLocaleString()}</strong> · Created: {new Date(campaign.created_at).toLocaleDateString()}</p>
+        </div>
+        <div style={{ padding: "8px 16px", background: "rgba(108,99,255,0.08)", borderRadius: 12, border: "1px dashed #6C63FF" }}>
+          <p style={{ margin: 0, fontSize: "0.85rem", color: "#6C63FF", fontWeight: 700 }}>
+            ✨ AI Status: <span style={{ fontWeight: 500, fontStyle: "italic", color: "#555" }}>{campaign.ai_tracker_summary || "Admin is reviewing your request."}</span>
+          </p>
+        </div>
+      </div>
+
+      {/* Visual Tracker */}
+      <div style={{ position: "relative", padding: "0 10px" }}>
+        <div style={{ position: "absolute", top: 18, left: 24, right: 24, height: 4, backgroundColor: "#eee", borderRadius: 2 }}>
+          <div style={{ height: "100%", width: `${(finalIdx / (steps.length - 1)) * 100}%`, backgroundColor: "#6C63FF", transition: "width 1s ease", borderRadius: 2 }} />
+        </div>
+        
+        <div style={{ display: "flex", justifyContent: "space-between", position: "relative", zIndex: 1 }}>
+          {steps.map((s, idx) => {
+            const isDone = idx <= finalIdx;
+            const isCurrent = idx === finalIdx;
+            return (
+              <div key={s.id} style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 8, width: 80 }}>
+                <div style={{ 
+                  width: 36, height: 36, borderRadius: "50%", 
+                  backgroundColor: isDone ? "#6C63FF" : "#fff", 
+                  border: isDone ? "none" : "2px solid #eee",
+                  display: "flex", alignItems: "center", justifyContent: "center",
+                  color: isDone ? "#fff" : "#ccc",
+                  boxShadow: isCurrent ? "0 0 0 6px rgba(108,99,255,0.15)" : "none",
+                  transition: "all 0.3s ease"
+                }}>
+                  {isDone && idx < finalIdx ? <CheckCircle size={18} /> : s.icon}
+                </div>
+                <p style={{ 
+                  margin: 0, fontSize: "0.65rem", fontWeight: isDone ? 700 : 500, 
+                  color: isDone ? "#1a1a2e" : "#aaa", textAlign: "center",
+                  textTransform: "uppercase", letterSpacing: "0.02em"
+                }}>
+                  {s.label}
+                </p>
+              </div>
+            );
+          })}
         </div>
       </div>
     </div>
@@ -775,7 +1031,7 @@ function InfluencerCard({ inf, navigate, profileStatus, onSetupNeeded, onToast }
             style={{ flex: 2, padding: "10px", background: "linear-gradient(135deg,#FF6B6B,#ff8e53)", color: "#fff", border: "none", borderRadius: 12, fontFamily: "'Inter',sans-serif", fontWeight: 700, fontSize: "0.82rem", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: 5, boxShadow: "0 4px 12px rgba(255,107,107,0.3)", transition: "transform 0.2s, box-shadow 0.2s" }}
             onMouseEnter={e => { e.currentTarget.style.transform = "translateY(-1px)"; e.currentTarget.style.boxShadow = "0 6px 16px rgba(255,107,107,0.4)"; }}
             onMouseLeave={e => { e.currentTarget.style.transform = "translateY(0)"; e.currentTarget.style.boxShadow = "0 4px 12px rgba(255,107,107,0.3)"; }}>
-            <Send size={13} /> Collaborate
+            <SendIcon size={13} /> Collaborate
           </button>
         </div>
       </div>

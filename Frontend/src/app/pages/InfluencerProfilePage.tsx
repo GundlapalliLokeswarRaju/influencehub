@@ -8,6 +8,7 @@ import {
   getInfluencerDetail,
   getInfluencersForBusiness,
   createCampaign,
+  generateAICampaignBrief,
 } from "../../services/api";
 
 // Normalise raw API influencer
@@ -43,6 +44,12 @@ export function InfluencerProfilePage() {
   const [requestSent, setRequestSent]   = useState(false);
   const [sending,     setSending]       = useState(false);
   const [notification, setNotification] = useState<string | null>(null);
+
+  // AI Brief Generator States
+  const [showBriefForm, setShowBriefForm] = useState(false);
+  const [campaignGoal, setCampaignGoal] = useState("");
+  const [isGenerating, setIsGenerating] = useState(false);
+  const [briefData, setBriefData] = useState({ title: "", description: "" });
 
   const userId   = localStorage.getItem("user_id") ?? "";
   const userRole = localStorage.getItem("role") ?? "";
@@ -83,6 +90,24 @@ export function InfluencerProfilePage() {
     }
   }
 
+  async function handleGenerateBrief() {
+    if (!campaignGoal.trim()) {
+      setNotification("⚠️ Please enter a goal for the campaign.");
+      return;
+    }
+    setIsGenerating(true);
+    try {
+      const res = await generateAICampaignBrief(userId, campaignGoal);
+      setBriefData(res);
+      setNotification("✨ AI Brief Generated!");
+    } catch (e: any) {
+      setNotification(`⚠️ AI Failed: ${e.message}`);
+    } finally {
+      setIsGenerating(false);
+      setTimeout(() => setNotification(null), 3000);
+    }
+  }
+
   async function handleSendRequest() {
     if (!userId || userRole !== "business") {
       setNotification("⚠️ Please log in as a Business to send a campaign request.");
@@ -103,11 +128,12 @@ export function InfluencerProfilePage() {
       await createCampaign({
         business_id:   userId,
         influencer_id: influencer.id,
-        title:         `Collaboration with ${influencer.username}`,
-        description:   "Campaign request from business via InfluenceHub",
+        title:         briefData.title || `Collaboration with ${influencer.username}`,
+        description:   briefData.description || "Campaign request from business via InfluenceHub",
         budget:        influencer.pricePerPost,
       });
       setRequestSent(true);
+      setShowBriefForm(false);
       setNotification("✅ Collaboration request sent successfully!");
     } catch (e: any) {
       setNotification(`⚠️ ${e.message ?? "Failed to send request."}`);
@@ -208,19 +234,55 @@ export function InfluencerProfilePage() {
               </div>
 
               {/* CTA */}
-              <button
-                onClick={handleSendRequest}
-                disabled={sending || requestSent}
-                style={{ width: "100%", padding: "14px", background: requestSent ? "linear-gradient(135deg, #22c55e, #16a34a)" : "linear-gradient(135deg, #FF6B6B, #ff8e53)", color: "#fff", border: "none", borderRadius: 14, fontFamily: "'Inter', sans-serif", fontWeight: 700, fontSize: "0.95rem", cursor: (sending || requestSent) ? "not-allowed" : "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: 8, boxShadow: requestSent ? "0 4px 14px rgba(34,197,94,0.35)" : "0 4px 14px rgba(255,107,107,0.35)", transition: "all 0.3s", opacity: sending ? 0.7 : 1 }}
-              >
-                {sending ? (
-                  <><Loader2 size={18} style={{ animation: "spin 1s linear infinite" }} /> Sending…</>
-                ) : requestSent ? (
-                  <><CheckCircle size={18} /> Request Sent!</>
-                ) : (
-                  <><Send size={18} /> Send Collaboration Request</>
-                )}
-              </button>
+              {!showBriefForm ? (
+                <button
+                  onClick={() => {
+                    if (!userId || userRole !== "business") {
+                      setNotification("⚠️ Please log in as a Business first.");
+                      return;
+                    }
+                    setShowBriefForm(true);
+                  }}
+                  disabled={requestSent}
+                  style={{ width: "100%", padding: "14px", background: requestSent ? "linear-gradient(135deg, #22c55e, #16a34a)" : "linear-gradient(135deg, #FF6B6B, #ff8e53)", color: "#fff", border: "none", borderRadius: 14, fontFamily: "'Inter', sans-serif", fontWeight: 700, fontSize: "0.95rem", cursor: requestSent ? "not-allowed" : "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: 8, boxShadow: requestSent ? "0 4px 14px rgba(34,197,94,0.35)" : "0 4px 14px rgba(255,107,107,0.35)", transition: "all 0.3s" }}
+                >
+                  {requestSent ? <><CheckCircle size={18} /> Request Sent!</> : <><Send size={18} /> Start Collaboration</>}
+                </button>
+              ) : (
+                <div style={{ textAlign: "left", display: "flex", flexDirection: "column", gap: 12, animation: "fadeInUp 0.3s ease" }}>
+                  <div>
+                    <label style={{ fontSize: "0.75rem", fontWeight: 700, color: "#888", marginBottom: 6, display: "block" }}>What is your goal for this promotion?</label>
+                    <input 
+                      type="text" 
+                      placeholder="e.g. Promote our new juice bar..." 
+                      value={campaignGoal}
+                      onChange={e => setCampaignGoal(e.target.value)}
+                      style={{ width: "100%", padding: "10px", borderRadius: 10, border: "2px solid #eee", fontSize: "0.85rem", outline: "none" }}
+                    />
+                  </div>
+                  <button 
+                    onClick={handleGenerateBrief} 
+                    disabled={isGenerating}
+                    style={{ padding: "8px", background: "rgba(108,99,255,0.1)", color: "#6C63FF", border: "1.5px dashed #6C63FF", borderRadius: 10, fontSize: "0.82rem", fontWeight: 600, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: 5 }}
+                  >
+                    {isGenerating ? "Generating..." : "✨ Generate AI Campaign Brief"}
+                  </button>
+
+                  {briefData.title && (
+                    <div style={{ background: "#F5F6FA", padding: 12, borderRadius: 12, border: "1px solid #e0e0e0" }}>
+                      <p style={{ fontWeight: 700, fontSize: "0.85rem", margin: "0 0 4px" }}>{briefData.title}</p>
+                      <p style={{ fontSize: "0.78rem", color: "#666", margin: 0, maxHeight: 100, overflowY: "auto" }}>{briefData.description}</p>
+                    </div>
+                  )}
+
+                  <div style={{ display: "flex", gap: 8 }}>
+                    <button onClick={() => setShowBriefForm(false)} style={{ flex: 1, padding: "10px", background: "#f0f0f0", color: "#666", border: "none", borderRadius: 10, fontSize: "0.85rem", fontWeight: 600, cursor: "pointer" }}>Cancel</button>
+                    <button onClick={handleSendRequest} disabled={sending} style={{ flex: 2, padding: "10px", background: "linear-gradient(135deg, #FF6B6B, #ff8e53)", color: "#fff", border: "none", borderRadius: 12, fontSize: "0.85rem", fontWeight: 700, cursor: "pointer" }}>
+                      {sending ? "Sending..." : "Send Now →"}
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
 

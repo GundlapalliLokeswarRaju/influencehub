@@ -13,6 +13,7 @@ import {
   Eye,
   RefreshCw,
   Zap,
+  ChevronRight,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import {
@@ -523,6 +524,41 @@ export function AdminDashboard() {
                         <Badge status={status} />
                       </div>
                     ))}
+                  </div>
+                </div>
+
+                {/* AI Command Center Launch Card */}
+                <div
+                  onClick={() => navigate("/admin/command-center")}
+                  style={{
+                    background: "linear-gradient(135deg, #0f0c29 0%, #302b63 60%, #24243e 100%)",
+                    borderRadius: 20, padding: "28px 32px", marginBottom: 24, cursor: "pointer",
+                    display: "flex", alignItems: "center", justifyContent: "space-between",
+                    gap: 20, flexWrap: "wrap",
+                    boxShadow: "0 8px 32px rgba(108,99,255,0.3)",
+                    transition: "transform 0.2s, box-shadow 0.2s",
+                    position: "relative", overflow: "hidden",
+                  }}
+                  onMouseEnter={e => { (e.currentTarget as HTMLDivElement).style.transform = "translateY(-3px)"; (e.currentTarget as HTMLDivElement).style.boxShadow = "0 16px 48px rgba(108,99,255,0.4)"; }}
+                  onMouseLeave={e => { (e.currentTarget as HTMLDivElement).style.transform = "translateY(0)"; (e.currentTarget as HTMLDivElement).style.boxShadow = "0 8px 32px rgba(108,99,255,0.3)"; }}
+                >
+                  <div style={{ position: "absolute", top: -40, right: -40, width: 160, height: 160, borderRadius: "50%", background: "rgba(108,99,255,0.15)", pointerEvents: "none" }} />
+                  <div>
+                    <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 8 }}>
+                      <div style={{ width: 44, height: 44, borderRadius: 12, background: "linear-gradient(135deg,#6C63FF,#FF6B6B)", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                        <Shield size={22} color="#fff" />
+                      </div>
+                      <div>
+                        <p style={{ margin: 0, color: "rgba(255,255,255,0.55)", fontSize: "0.72rem", textTransform: "uppercase", letterSpacing: "0.08em" }}>AI Powered</p>
+                        <h3 style={{ margin: 0, color: "#fff", fontFamily: "'Poppins',sans-serif", fontWeight: 800, fontSize: "1.2rem" }}>Command Center</h3>
+                      </div>
+                    </div>
+                    <p style={{ margin: 0, color: "rgba(255,255,255,0.6)", fontSize: "0.85rem", maxWidth: 480, lineHeight: 1.6 }}>
+                      Manage all collaboration requests. View business ↔ influencer match details, advance workflow stages with one click, and let AI generate live status updates automatically.
+                    </p>
+                  </div>
+                  <div style={{ display: "flex", alignItems: "center", gap: 8, background: "rgba(255,255,255,0.12)", border: "1px solid rgba(255,255,255,0.2)", borderRadius: 14, padding: "12px 22px", color: "#fff", fontWeight: 700, fontSize: "0.9rem", whiteSpace: "nowrap" }}>
+                    Open Center <ChevronRight size={18} />
                   </div>
                 </div>
 

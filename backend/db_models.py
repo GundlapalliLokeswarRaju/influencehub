@@ -85,6 +85,8 @@ class Campaign(Base):
     discounted_price = Column(Float, default=0.0)
     platform_fee = Column(Float, default=0.0)
     status = Column(String(50), default="pending") # pending, accepted, rejected, active, completed
+    admin_status = Column(String(100), default="awaiting_admin") # awaiting_admin, admin_vetted, influencer_contacted, influencer_accepted, proposal_moved
+    ai_tracker_summary = Column(Text, nullable=True) # AI-generated tracking message
     deadline = Column(DateTime, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)

@@ -12,6 +12,7 @@ from config import get_settings
 from database import get_db
 from db_models import User, Influencer, Business, Campaign, Message, Notification
 import uuid
+from ai_service import AIService
 
 # Initialize FastAPI app
 app = FastAPI(
@@ -21,9 +22,18 @@ app = FastAPI(
 )
 
 # Enable CORS
+origins = [
+    "http://localhost",
+    "http://localhost:80",
+    "http://localhost:5173",
+    "http://127.0.0.1",
+    "http://127.0.0.1:80",
+    "http://127.0.0.1:5173",
+]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -81,6 +91,62 @@ class MessageRequest(BaseModel):
     campaign_id: str
     sender_id: str
     content: str
+
+
+# ── AI Request Models ────────────
+class AIRecommendationRequest(BaseModel):
+    business_id: str
+
+
+class AICampaignBriefRequest(BaseModel):
+    business_id: str
+    goal: str
+
+
+class AIBioOptimizationRequest(BaseModel):
+    current_bio: str
+    category: str
+
+
+class AdminStatusUpdateRequest(BaseModel):
+    new_admin_status: str # awaiting_admin, admin_vetted, influencer_contacted, influencer_accepted, proposal_moved
+
+
+class ChatMessage(BaseModel):
+    role: str # user or model
+    content: str
+
+
+class AIChatRequest(BaseModel):
+    business_id: str
+    query: str
+    history: Optional[List[ChatMessage]] = []
+
+
+# ── AI Chat Endpoint ────────────────────────────────
+@app.post("/api/ai/chat", tags=["AI"])
+def ai_chat(request: AIChatRequest, db: Session = Depends(get_db)):
+    """
+    AI Chat bot for business users.
+    Provides guidance, business strategy, and platform help.
+    """
+    # Fetch business name from ID or user_id
+    business = db.query(Business).filter(Business.id == request.business_id).first()
+    if not business:
+        business = db.query(Business).filter(Business.user_id == request.business_id).first()
+    
+    business_name = business.business_name if business else "Our Valued Business Partnear"
+    
+    # Convert history for AIService
+    history_list = [{"role": h.role, "content": h.content} for h in request.history]
+    
+    response = AIService.get_business_strategy_response(
+        business_name=business_name,
+        query=request.query,
+        history=history_list
+    )
+    
+    return {"reply": response}
 
 
 # ── Health Check ────────────────────────────────────
@@ -584,6 +650,8 @@ def create_campaign(request: CampaignRequest, db: Session = Depends(get_db)):
         platform_fee=request.budget * 0.1,  # 10% platform fee
         status="pending",
         deadline=request.deadline,
+        admin_status="awaiting_admin",
+        ai_tracker_summary=AIService.generate_tracking_summary("awaiting_admin", business.business_name, influencer.instagram_username),
         created_at=datetime.utcnow(),
         updated_at=datetime.utcnow(),
     )
@@ -623,6 +691,8 @@ def get_my_campaigns(user_id: str, role: str = Query(...), db: Session = Depends
                     "description": c.description,
                     "budget": c.budget,
                     "status": c.status,
+                    "admin_status": getattr(c, "admin_status", "awaiting_admin"),
+                    "ai_tracker_summary": getattr(c, "ai_tracker_summary", None),
                     "deadline": c.deadline.isoformat() if c.deadline else None,
                     "created_at": c.created_at.isoformat() if c.created_at else None,
                 })
@@ -640,6 +710,8 @@ def get_my_campaigns(user_id: str, role: str = Query(...), db: Session = Depends
                     "description": c.description,
                     "budget": c.budget,
                     "status": c.status,
+                    "admin_status": getattr(c, "admin_status", "awaiting_admin"),
+                    "ai_tracker_summary": getattr(c, "ai_tracker_summary", None),
                     "deadline": c.deadline.isoformat() if c.deadline else None,
                     "created_at": c.created_at.isoformat() if c.created_at else None,
                 })
@@ -787,11 +859,12 @@ def admin_earnings(admin_id: str = "admin_001", db: Session = Depends(get_db)):
     total_earnings = sum(c.budget for c in completed)
     total_campaigns = len(completed)
 
-    top_campaigns = sorted(
+    top_campaign_list = sorted(
         [{"campaign_id": c.id, "amount": c.budget, "title": c.title} for c in completed],
         key=lambda x: x["amount"],
         reverse=True
-    )[:10]
+    )
+    top_campaigns = top_campaign_list[:10]
 
     return {
         "admin_id": admin_id,
@@ -855,6 +928,145 @@ def get_all_users(admin_id: str = "admin_001", db: Session = Depends(get_db)):
             "created_at": u.created_at.isoformat() if u.created_at else None,
         })
     return {"total": len(result), "users": result}
+
+
+@app.get("/api/admin/all-campaigns", tags=["Admin"])
+def get_all_campaigns_admin(db: Session = Depends(get_db)):
+    """Admin: Get ALL campaigns with business and influencer details."""
+    campaigns = db.query(Campaign).order_by(Campaign.created_at.desc()).all()
+    result = []
+    for c in campaigns:
+        biz = c.business
+        inf = c.influencer
+        biz_user = db.query(User).filter(User.id == biz.user_id).first() if biz else None
+        inf_user = db.query(User).filter(User.id == inf.user_id).first() if inf else None
+        result.append({
+            "id": c.id,
+            "title": c.title,
+            "description": c.description,
+            "budget": c.budget,
+            "status": c.status,
+            "admin_status": c.admin_status or "awaiting_admin",
+            "ai_tracker_summary": c.ai_tracker_summary,
+            "deadline": c.deadline.isoformat() if c.deadline else None,
+            "created_at": c.created_at.isoformat() if c.created_at else None,
+            "business": {
+                "id": biz.id if biz else None,
+                "name": biz.business_name if biz else "Unknown",
+                "category": biz.category if biz else "",
+                "budget": biz.budget if biz else 0,
+                "email": biz_user.email if biz_user else "",
+            },
+            "influencer": {
+                "id": inf.id if inf else None,
+                "username": inf.instagram_username if inf else "Unknown",
+                "category": inf.category if inf else "",
+                "followers": inf.followers if inf else 0,
+                "email": inf_user.email if inf_user else "",
+            },
+        })
+    return {"total": len(result), "campaigns": result}
+
+
+@app.put("/api/admin/campaigns/{campaign_id}/admin-status", tags=["Admin"])
+def update_admin_campaign_status(
+    campaign_id: str,
+    request: AdminStatusUpdateRequest,
+    db: Session = Depends(get_db)
+):
+    """
+    Admin: Manually move the workflow steps.
+    Also regenerates the AI tracking message.
+    """
+    campaign = db.query(Campaign).filter(Campaign.id == campaign_id).first()
+    if not campaign:
+        raise HTTPException(status_code=404, detail="Campaign not found")
+
+    campaign.admin_status = request.new_admin_status
+    campaign.updated_at = datetime.utcnow()
+    
+    # Sync main status if we reach the final stage
+    if request.new_admin_status == "active":
+        campaign.status = "active"
+    elif request.new_admin_status in ["influencer_accepted", "proposal_moved"]:
+        campaign.status = "accepted"
+
+    # Generate a new AI tracking summary
+    biz_name = campaign.business.business_name if campaign.business else "Brand"
+    inf_name = campaign.influencer.instagram_username if campaign.influencer else "Influencer"
+    campaign.ai_tracker_summary = AIService.generate_tracking_summary(request.new_admin_status, biz_name, inf_name)
+
+    db.commit()
+    db.refresh(campaign)
+
+    return {
+        "message": f"Admin status updated to {request.new_admin_status}",
+        "ai_summary": campaign.ai_tracker_summary
+    }
+
+
+# ════════════════════════════════════════════════════════════════════════════
+# ── AI ENDPOINTS ────────────────────────────────════════════════════════════
+# ════════════════════════════════════════════════════════════════════════════
+
+@app.post("/api/ai/recommend-influencers", tags=["AI"])
+def recommend_influencers(request: AIRecommendationRequest, db: Session = Depends(get_db)):
+    """
+    Get AI-powered influencer recommendations for a business.
+    """
+    business = db.query(Business).filter(Business.id == request.business_id).first()
+    if not business:
+        business = db.query(Business).filter(Business.user_id == request.business_id).first()
+    
+    if not business:
+        raise HTTPException(status_code=404, detail="Business not found")
+
+    # Get all influencers
+    influencers = db.query(Influencer).all()
+    
+    # Map to JSON format for AIService
+    influencer_data = []
+    for inf in influencers:
+        influencer_data.append({
+            "id": inf.id,
+            "instagram_username": inf.instagram_username,
+            "followers": inf.followers,
+            "category": inf.category,
+            "location": inf.location,
+            "bio": inf.bio,
+            "avatar_url": inf.avatar_url,
+            "price_per_post": inf.price_per_post,
+            "engagement_rate": inf.engagement_rate,
+        })
+
+    desc = f"Name: {business.business_name}. Category: {business.category}. Description: {business.description or ''}"
+    recommendations = AIService.get_recommendations(desc, influencer_data)
+
+    return {"total": len(recommendations), "recommendations": recommendations}
+
+
+@app.post("/api/ai/generate-brief", tags=["AI"])
+def generate_brief(request: AICampaignBriefRequest, db: Session = Depends(get_db)):
+    """
+    Generate a professional campaign brief using AI.
+    """
+    business = db.query(Business).filter(Business.id == request.business_id).first()
+    if not business:
+        business = db.query(Business).filter(Business.user_id == request.business_id).first()
+
+    name = business.business_name if business else "Brand"
+    brief = AIService.generate_campaign_brief(name, request.goal)
+    
+    return brief
+
+
+@app.post("/api/ai/optimize-bio", tags=["AI"])
+def optimize_bio(request: AIBioOptimizationRequest):
+    """
+    Optimize an influencer's bio using AI.
+    """
+    optimized = AIService.optimize_influencer_bio(request.current_bio, request.category)
+    return {"optimized_bio": optimized}
 
 
 if __name__ == "__main__":
