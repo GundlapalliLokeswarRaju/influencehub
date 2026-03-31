@@ -7,6 +7,7 @@ import { BusinessDashboard } from "./pages/BusinessDashboard";
 import { BusinessUserDashboard } from "./pages/BusinessUserDashboard";
 import { InfluencerDashboard } from "./pages/InfluencerDashboard";
 import { AdminDashboard } from "./pages/AdminDashboard";
+import { AdminCommandCenter } from "./pages/AdminCommandCenter";
 import { LoginPage } from "./pages/LoginPage";
 import { SignUpPage } from "./pages/SignUpPage";
 import { ProtectedRoute } from "./components/ProtectedRoute";
@@ -84,6 +85,14 @@ export const router = createBrowserRouter([
         element: (
           <ProtectedRoute allowedRoles={["admin"]}>
             <AdminDashboard />
+          </ProtectedRoute>
+        ),
+      },
+      {
+        path: "admin/command-center",
+        element: (
+          <ProtectedRoute allowedRoles={["admin"]}>
+            <AdminCommandCenter />
           </ProtectedRoute>
         ),
       },

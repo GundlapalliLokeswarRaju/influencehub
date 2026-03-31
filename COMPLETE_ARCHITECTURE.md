@@ -56,23 +56,25 @@
 │  Port: http://localhost:8000 (python -m uvicorn main:app --reload)  │
 │  Docs: http://localhost:8000/docs (Interactive API docs)             │
 │                                                                        │
-│  Uses Firebase Admin SDK to query database                           │
+│  Uses SQLAlchemy ORM to query database                               │
 └────────────────────────────┬───────────────────────────────────────────┘
                              │
-                    Firebase Admin SDK
+                    SQLAlchemy ORM
                   Query & Write Operations
                              │
 ┌────────────────────────────▼───────────────────────────────────────────┐
-│              🟠 FIREBASE FIRESTORE (Cloud Database)                   │
+│              🟠 SQL SERVER (Relational Database)                       │
 │                                                                        │
-│  Collections:                                                         │
-│  ├─ users/                 (Login accounts)                          │
-│  ├─ influencers/           (Influencer profiles)                    │
-│  ├─ businesses/            (Business profiles)                      │
-│  └─ campaigns/             (Campaign data + messages subcollection) │
+│  Tables:                                                              │
+│  ├─ users                  (Login accounts)                          │
+│  ├─ influencers            (Influencer profiles)                    │
+│  ├─ businesses             (Business profiles)                      │
+│  ├─ campaigns              (Campaign data)                          │
+│  ├─ messages               (Campaign messages)                       │
+│  └─ notifications          (User notifications)                     │
 │                                                                        │
-│  Authentication: serviceAccountKey.json                              │
-│  Location: Cloud (Firebase servers)                                  │
+│  Connection: SQL_DATABASE_URL in .env                                 │
+│  Location: Local or Cloud (Azure SQL Database)                        │
 └────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -92,10 +94,10 @@
 4. Backend: main.py
    └─→ POST /api/auth/login
    ↓
-5. Backend queries Firebase Firestore
+5. Backend queries SQL Server database
    └─→ Find user by email
    ↓
-6. Firebase returns user data
+6. Database returns user data
    ↓
 7. Backend validates password
    └─→ Returns user_id, role, profile_status
@@ -114,7 +116,7 @@
 ```
 influence/
 │
-├─ Frontend (React)                Backend (FastAPI)        Database (Firebase)
+├─ Frontend (React)                Backend (FastAPI)        Database (SQL Server)
 │  │
 │  ├─ src/
 │  │  ├─ main.tsx ─────────────────→ Vite entry point
@@ -163,13 +165,13 @@ influence/
 ├─ Backend/
 │  │
 │  ├─ main.py ✅ COMPLETE
-│  │  ├─ POST /api/auth/signup ─────→ Create user in Firestore
-│  │  ├─ POST /api/auth/login ──────→ Find user in Firestore
-│  │  ├─ POST /api/influencers/register → Create in influencers/ collection
-│  │  ├─ GET /api/influencers/for-business → Query influencers/ with filters
-│  │  ├─ POST /api/campaigns/create ─→ Create in campaigns/ collection
-│  │  ├─ PUT /api/campaigns/{id}/status → Update campaign document
-│  │  ├─ POST /campaigns/{id}/messages → Add to messages subcollection
+│  │  ├─ POST /api/auth/signup ─────→ Create user in users table
+│  │  ├─ POST /api/auth/login ──────→ Find user in users table
+│  │  ├─ POST /api/influencers/register → Create row in influencers table
+│  │  ├─ GET /api/influencers/for-business → Query influencers table with filters
+│  │  ├─ POST /api/campaigns/create ─→ Create row in campaigns table
+│  │  ├─ PUT /api/campaigns/{id}/status → Update campaign row
+│  │  ├─ POST /campaigns/{id}/messages → Insert into messages table
 │  │  ├─ GET /api/admin/dashboard ─→ Count all documents
 │  │  ├─ GET /api/admin/earnings ──→ Sum completed campaigns
 │  │  └─ 20+ more endpoints
@@ -183,34 +185,32 @@ influence/
 │  │  └─ Notification
 │  │
 │  ├─ database.py
-│  │  └─ get_db() → Returns Firestore client
+│  │  └─ get_db() → Returns SQLAlchemy session
 │  │
-│  ├─ firestore_utils.py
-│  │  ├─ create_user()
-│  │  ├─ get_influencer_by_user_id()
-│  │  ├─ update_campaign()
-│  │  └─ Helper functions
+│  ├─ db_models.py
+│  │  ├─ User model
+│  │  ├─ Influencer model
+│  │  ├─ Business model
+│  │  ├─ Campaign model
+│  │  ├─ Message model
+│  │  └─ Notification model
 │  │
 │  ├─ config.py
-│  │  └─ FIREBASE_CREDENTIALS_PATH = "./serviceAccountKey.json"
+│  │  └─ SQL_DATABASE_URL from .env
 │  │
 │  ├─ requirements.txt ✅
 │  │  ├─ fastapi==0.115.6
-│  │  ├─ firebase-admin==6.5.0
+│  │  ├─ sqlalchemy==2.0.30
+│  │  ├─ pyodbc==5.1.0
 │  │  └─ Other dependencies
 │  │
-│  ├─ .env ✅
-│  │  └─ FIREBASE_CREDENTIALS_PATH=./serviceAccountKey.json
-│  │
-│  └─ serviceAccountKey.json (CREATE THIS FROM FIREBASE)
-│     └─ Your Firebase service account credentials
+│  └─ .env ✅
+│     └─ SQL_DATABASE_URL=mssql+pyodbc://...
 │
 └─ Documentation/
    ├─ QUICK_START.md ✅ START HERE
    ├─ INTEGRATION_GUIDE.md ✅
    ├─ EXAMPLE_API_USAGE.tsx ✅
-   ├─ FIREBASE_SETUP.md
-   ├─ backend/FIREBASE_SETUP.md
    └─ README.md
 ```
 
@@ -219,69 +219,81 @@ influence/
 ## 📊 Database Schema
 
 ```
-🔥 Firebase Firestore Collections:
+�️ SQL SERVER Tables:
 
-1️⃣ users/ (Login & Account Management)
-   ├─ doc_id (auto-generated)
-   │  ├─ id: string (UUID)
-   │  ├─ name: string
-   │  ├─ email: string (unique index)
-   │  ├─ password: string (HASH THIS!)
-   │  ├─ role: "business" | "influencer" | "admin"
-   │  ├─ status: "active" | "inactive" | "suspended"
-   │  ├─ is_verified: boolean
-   │  ├─ avatar_url: string (optional)
-   │  ├─ created_at: timestamp
-   │  └─ updated_at: timestamp
+1️⃣ users (Login & Account Management)
+   ├─ id: UUID (Primary Key)
+   ├─ name: VARCHAR(255)
+   ├─ email: VARCHAR(255) UNIQUE
+   ├─ password: VARCHAR(255) (HASH THIS!)
+   ├─ role: VARCHAR(50) - "business" | "influencer" | "admin"
+   ├─ status: VARCHAR(50) - "active" | "inactive" | "suspended"
+   ├─ is_verified: BIT (0/1)
+   ├─ avatar_url: VARCHAR(max) (optional)
+   ├─ created_at: DATETIME
+   └─ updated_at: DATETIME
 
-2️⃣ influencers/ (Influencer Profiles)
-   ├─ doc_id
-   │  ├─ user_id: string → LINKS TO users/
-   │  ├─ instagram_username: string
-   │  ├─ followers: number
-   │  ├─ engagement_rate: number (%)
-   │  ├─ category: string
-   │  ├─ location: string
-   │  ├─ price_per_post: number
-   │  ├─ bio: string
-   │  ├─ platform: "Instagram" (future: YouTube, TikTok)
-   │  ├─ is_ig_connected: boolean
-   │  ├─ created_at: timestamp
-   │  └─ updated_at: timestamp
+2️⃣ influencers (Influencer Profiles)
+   ├─ id: UUID (Primary Key)
+   ├─ user_id: UUID (Foreign Key → users.id)
+   ├─ instagram_username: VARCHAR(255)
+   ├─ followers: INT
+   ├─ engagement_rate: DECIMAL(5,2) (%)
+   ├─ category: VARCHAR(255)
+   ├─ location: VARCHAR(255)
+   ├─ price_per_post: DECIMAL(10,2)
+   ├─ bio: VARCHAR(max)
+   ├─ platform: VARCHAR(50) - "Instagram" (future: YouTube, TikTok)
+   ├─ is_ig_connected: BIT (0/1)
+   ├─ media_count: INT
+   ├─ is_platform_verified: BIT (0/1)
+   ├─ created_at: DATETIME
+   └─ updated_at: DATETIME
 
-3️⃣ businesses/ (Business Profiles)
-   ├─ doc_id
-   │  ├─ user_id: string → LINKS TO users/
-   │  ├─ business_name: string
-   │  ├─ category: string
-   │  ├─ budget: number
-   │  ├─ description: string (optional)
-   │  ├─ website: string (optional)
-   │  ├─ logo_url: string (optional)
-   │  ├─ created_at: timestamp
-   │  └─ updated_at: timestamp
+3️⃣ businesses (Business Profiles)
+   ├─ id: UUID (Primary Key)
+   ├─ user_id: UUID (Foreign Key → users.id)
+   ├─ business_name: VARCHAR(255)
+   ├─ category: VARCHAR(255)
+   ├─ budget: DECIMAL(10,2)
+   ├─ description: VARCHAR(max)
+   ├─ website: VARCHAR(255)
+   ├─ logo_url: VARCHAR(max)
+   ├─ created_at: DATETIME
+   └─ updated_at: DATETIME
 
-4️⃣ campaigns/ (Campaign Management)
-   ├─ doc_id
-   │  ├─ business_id: string → LINKS TO businesses/
-   │  ├─ influencer_id: string → LINKS TO influencers/
-   │  ├─ title: string
-   │  ├─ description: string
-   │  ├─ budget: number
-   │  ├─ status: "pending" | "accepted" | "rejected" | "active" | "completed"
-   │  ├─ deadline: timestamp (optional)
-   │  ├─ created_at: timestamp
-   │  ├─ updated_at: timestamp
-   │  │
-   │  └─ messages/ (SUBCOLLECTION)
-   │     ├─ doc_id
-   │     │  ├─ sender_id: string → LINKS TO users/
-   │     │  ├─ content: string
-   │     │  ├─ is_read: boolean
-   │     │  └─ created_at: timestamp
-   │     └─ ... more messages
-   │
-   └─ ... more campaigns
+4️⃣ campaigns (Campaign Management)
+   ├─ id: UUID (Primary Key)
+   ├─ business_id: UUID (Foreign Key → businesses.id)
+   ├─ influencer_id: UUID (Foreign Key → influencers.id)
+   ├─ title: VARCHAR(255)
+   ├─ description: VARCHAR(max)
+   ├─ budget: DECIMAL(10,2)
+   ├─ original_price: DECIMAL(10,2)
+   ├─ discounted_price: DECIMAL(10,2)
+   ├─ platform_fee: DECIMAL(10,2)
+   ├─ status: VARCHAR(50) - "pending" | "accepted" | "rejected" | "active" | "completed"
+   ├─ deadline: DATETIME (optional)
+   ├─ created_at: DATETIME
+   └─ updated_at: DATETIME
+
+5️⃣ messages (Campaign Messages)
+   ├─ id: UUID (Primary Key)
+   ├─ campaign_id: UUID (Foreign Key → campaigns.id)
+   ├─ sender_id: UUID (Foreign Key → users.id)
+   ├─ content: VARCHAR(max)
+   ├─ is_read: BIT (0/1)
+   ├─ created_at: DATETIME
+   └─ updated_at: DATETIME
+
+6️⃣ notifications (User Notifications)
+   ├─ id: UUID (Primary Key)
+   ├─ user_id: UUID (Foreign Key → users.id)
+   ├─ message: VARCHAR(max)
+   ├─ type: VARCHAR(50)
+   ├─ is_read: BIT (0/1)
+   ├─ created_at: DATETIME
+   └─ updated_at: DATETIME
 ```
 
 ---
@@ -300,13 +312,11 @@ User Signup
   │       └─→ POST /api/auth/signup
   │           │
   │           └─→ backend/main.py
-  │               ├─→ Check if email exists in users/
+  │               ├─→ Check if email exists in users table (SELECT WHERE email=?)
   │               ├─→ Validate role
   │               │
-  │               └─→ Create new user document
-  │                   └─→ users/{new_doc}
-  │                       ├─ name, email, password, role
-  │                       └─ created_at, status="active"
+  │               └─→ Create new user row
+  │                   └─→ INSERT INTO users VALUES(id, name, email, password_hash, role, created_at, ...)
   │
   └─← Returns user_id, role
 
@@ -318,11 +328,11 @@ User Login
   │       └─→ POST /api/auth/login
   │           │
   │           └─→ backend/main.py
-  │               ├─→ Find user by email in users/
-  │               ├─→ Verify password
+  │               ├─→ Find user by email in users table (SELECT * WHERE email=?)
+  │               ├─→ Verify password hash
   │               ├─→ Check profile status:
-  │               │   - Query influencers/ if role=="influencer"
-  │               │   - Query businesses/ if role=="business"
+  │               │   - SELECT from influencers if role=="influencer"
+  │               │   - SELECT from businesses if role=="business"
   │               │
   │               └─→ Return user_id, role, profile_status
   │
@@ -397,33 +407,31 @@ Admin Dashboard
 ### Backend
 - ✅ FastAPI application complete
 - ✅ ALL 30+ endpoints implemented
-- ✅ Database models defined
-- ✅ Firebase integration done
+- ✅ Database models defined (SQLAlchemy ORM)
+- ✅ SQL Server integration done
 - ✅ Error handling included
 - ✅ CORS enabled
-- ✅ Admin endpoints with hardcoded credentials
+- ✅ Admin endpoints configured
 
 ### Database
-- ✅ Firebase Firestore schema designed
-- ✅ Collections: users, influencers, businesses, campaigns
-- ✅ Subcollections: messages (under campaigns)
-- ⏳ **ACTION NEEDED:** Download serviceAccountKey.json
+- ✅ SQL Server schema designed
+- ✅ Tables: users, influencers, businesses, campaigns, messages, notifications
+- ✅ Relationships defined (Foreign Keys)
+- ✅ Ready to use (auto-creates tables on first run)
 
 ### Documentation
 - ✅ QUICK_START.md → Start here!
 - ✅ INTEGRATION_GUIDE.md → Full architecture
 - ✅ EXAMPLE_API_USAGE.tsx → Code examples
-- ✅ FIREBASE_SETUP.md → Setup instructions
 
 ---
 
 ## 🎯 Next Immediate Steps
 
-1. **Get serviceAccountKey.json from Firebase**
-   - Go to Firebase Console
-   - Project Settings → Service Accounts
-   - Generate Private Key
-   - Save to `backend/serviceAccountKey.json`
+1. **Configure SQL Server Connection**
+   - Edit `backend/.env`
+   - Set `SQL_DATABASE_URL` to your SQL Server instance
+   - Example: `mssql+pyodbc://localhost\SQLEXPRESS/influencehub?driver=ODBC+Driver+17+for+SQL+Server&Trusted_Connection=yes`
 
 2. **Start Backend**
    ```bash

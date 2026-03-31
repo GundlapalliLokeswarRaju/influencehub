@@ -1,104 +1,134 @@
 # Detailed Code Changes Reference
 
-## 1. Backend: firestore_utils.py
+## Database Migration: Firebase → SQL Server
 
-### Change: Lazy Firestore Initialization
+This document outlines the migration from Firebase Firestore to SQL Server with SQLAlchemy ORM.
 
-**Before** (causing error):
+### Key Migration Changes
+
+#### 1. Backend: Database Connection (database.py)
+
+**Before** (Firebase):
 ```python
+import firebase_admin
 from firebase_admin import firestore
-...
-db = firestore.client()  # ❌ Error: Firebase not initialized yet!
+
+firebase_admin.initialize_app(cred=cred)
+db = firestore.client()
 ```
 
-**After** (working correctly):
+**After** (SQL Server):
 ```python
-from firebase_admin import firestore
-...
-# Lazy initialization - will be called after Firebase is initialized
-_db = None
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from config import get_settings
 
-def _get_db():
-    """Get Firestore client (lazy initialization)."""
-    global _db
-    if _db is None:
-        _db = firestore.client()
-    return _db
+settings = get_settings()
+engine = create_engine(settings.sql_database_url, pool_pre_ping=True)
+SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+
+def get_db():
+    db = SessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()
 ```
 
-### Change: All function calls updated from `db.collection()` to `_get_db().collection()`
+#### 2. Backend: Data Models (db_models.py)
+
+**Before** (Firestore document):
+```python
+# User document in Firestore
+{
+  "id": "uuid",
+  "name": "John Doe",
+  "email": "john@example.com",
+  "role": "influencer"
+}
+```
+
+**After** (SQLAlchemy ORM model):
+```python
+from sqlalchemy import Column, String, DateTime, Boolean, Integer, Numeric
+from sqlalchemy.ext.declarative import declarative_base
+from datetime import datetime
+import uuid
+
+Base = declarative_base()
+
+class User(Base):
+    __tablename__ = "users"
+    
+    id = Column(String, primary_key=True, default=str(uuid.uuid4))
+    name = Column(String)
+    email = Column(String, unique=True)
+    password = Column(String)
+    role = Column(String)
+    status = Column(String, default="active")
+    is_verified = Column(Boolean, default=False)
+    avatar_url = Column(String, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+```
+
+#### 3. Backend: API Endpoints (main.py)
+
+**Before** (Firebase queries):
+```python
+@app.post("/api/auth/login")
+async def login(req: LoginRequest):
+    # Query Firestore
+    user_doc = db.collection("users").where("email", "==", req.email).get()
+    if not user_doc:
+        raise HTTPException(status_code=400, detail="User not found")
+```
+
+**After** (SQL Server queries with ORM):
+```python
+@app.post("/api/auth/login")
+async def login(req: LoginRequest, db: Session = Depends(get_db)):
+    # Query SQL Server via ORM
+    user = db.query(User).filter(User.email == req.email).first()
+    if not user:
+        raise HTTPException(status_code=400, detail="User not found")
+```
+
+#### 4. Configuration (config.py)
+
+**Before** (Firebase credentials):
+```python
+class Settings(BaseSettings):
+    firebase_credentials_path: str = "./serviceAccountKey.json"
+```
+
+**After** (SQL Server connection):
+```python
+class Settings(BaseSettings):
+    sql_database_url: str = os.getenv(
+        "SQL_DATABASE_URL",
+        "mssql+pyodbc://localhost\\SQLEXPRESS/influencehub?driver=ODBC+Driver+17+for+SQL+Server&Trusted_Connection=yes"
+    )
+```
+
+#### 5. Environment Configuration (.env)
 
 **Before**:
-```python
-def create_user(user: User) -> str:
-    user_dict = user.model_dump(exclude={"id"})
-    doc_ref = db.collection(Collections.USERS).document(user.id)  # ❌ Crashes
-    doc_ref.set(user_dict)
-    return user.id
+```
+FIREBASE_CREDENTIALS_PATH=./serviceAccountKey.json
 ```
 
 **After**:
-```python
-def create_user(user: User) -> str:
-    user_dict = user.model_dump(exclude={"id"})
-    doc_ref = _get_db().collection(Collections.USERS).document(user.id)  # ✅ Safe
-    doc_ref.set(user_dict)
-    return user.id
+```
+SQL_DATABASE_URL=mssql+pyodbc://localhost\SQLEXPRESS/influencehub?driver=ODBC+Driver+17+for+SQL+Server&Trusted_Connection=yes
 ```
 
-Applied to all functions:
-- ✅ `create_user()`, `get_user_by_email()`, `get_user_by_id()`, `update_user()`
-- ✅ `create_influencer()`, `get_influencer_by_user_id()`, `get_all_influencers()`, `update_influencer()`
-- ✅ `create_business()`, `get_business_by_user_id()`, `update_business()`
-- ✅ `create_campaign()`, `get_campaign_by_id()`, `get_campaigns_by_business()`, `update_campaign()`
-- ✅ `create_message()`, `get_campaign_messages()`
-- ✅ `create_notification()`, `get_user_notifications()`, `mark_notification_as_read()`
+### All Endpoints Migrated
 
----
-
-## 2. Frontend: src/app/pages/SignUpPage.tsx
-
-### Change 1: Added Role Field Import & State
-
-**Before**:
-```typescript
-import { useState } from "react";
-import { useNavigate } from "react-router";
-import { Mail, Lock, User, ArrowRight, Zap, CheckCircle } from "lucide-react";
-
-const [formData, setFormData] = useState({
-  fullName: "",
-  email: "",
-  password: "",
-  confirmPassword: "",
-  // ❌ No role field!
-});
-```
-
-**After**:
-```typescript
-import { useState } from "react";
-import { useNavigate } from "react-router";
-import { Mail, Lock, User, ArrowRight, Zap, CheckCircle, Briefcase, Users } from "lucide-react";
-import { signup } from "../../services/api";  // ✅ Import API function
-
-const [formData, setFormData] = useState({
-  fullName: "",
-  email: "",
-  password: "",
-  confirmPassword: "",
-  role: "influencer" as "influencer" | "business" | "admin",  // ✅ Added role
-});
-```
-
-### Change 2: Updated handleChange for Role Input
-
-**Before**:
-```typescript
-const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-  setFormData({ ...formData, [e.target.name]: e.target.value });
-  setError("");
-};
+✅ All 30+ API endpoints have been updated to use SQLAlchemy ORM
+✅ Database relationships configured with Foreign Keys
+✅ Automatic table creation on first run
+✅ Transaction support for complex operations};
 ```
 
 **After**:

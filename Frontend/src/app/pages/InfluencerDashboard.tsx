@@ -3,6 +3,7 @@ import { useNavigate } from "react-router";
 import {
   CheckCircle, XCircle, Eye, TrendingUp, Users,
   Briefcase, IndianRupee, Bell, BarChart2, Loader2, RefreshCw, AlertTriangle, X, Instagram,
+  Send, Zap,
 } from "lucide-react";
 import { 
   getMyCampaigns, updateCampaignStatus, registerInfluencer, 
@@ -609,49 +610,61 @@ export function InfluencerDashboard() {
               <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
                 {campaigns.map(campaign => {
                   const sc = statusColors(campaign.status);
-                  const progress = campaign.status === "completed" ? 100 : campaign.status === "active" ? 60 : campaign.status === "accepted" ? 30 : 10;
+                  const steps = [
+                    { id: "awaiting_admin", label: "Requested", icon: <Send size={12} /> },
+                    { id: "admin_vetted", label: "Admin Vetted", icon: <Users size={12} /> },
+                    { id: "influencer_contacted", label: "Contacting", icon: <Send size={12} /> },
+                    { id: "influencer_accepted", label: "Inf. Accepted", icon: <CheckCircle size={12} /> },
+                    { id: "proposal_moved", label: "Final Proposal", icon: <Zap size={12} /> },
+                    { id: "active", label: "Live", icon: <TrendingUp size={12} /> },
+                  ];
+                  const currentIdx = steps.findIndex(s => s.id === (campaign.admin_status || "awaiting_admin"));
+                  const finalIdx = (campaign.status === "active" || campaign.status === "completed") ? 5 : currentIdx;
+
                   return (
                     <div
                       key={campaign.id}
-                      style={{ border: "1.5px solid #f0f0f0", borderRadius: 16, padding: "16px", transition: "border-color 0.2s" }}
-                      onMouseEnter={e => (e.currentTarget.style.borderColor = "rgba(108,99,255,0.28)")}
+                      style={{ border: "1.5px solid #f0f0f0", borderRadius: 20, padding: "20px", transition: "border-color 0.2s", background: "#fff" }}
+                      onMouseEnter={e => (e.currentTarget.style.borderColor = "#6C63FF")}
                       onMouseLeave={e => (e.currentTarget.style.borderColor = "#f0f0f0")}
                     >
-                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 10 }}>
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 16 }}>
                         <div style={{ overflow: "hidden" }}>
-                          <p style={{ fontFamily: "'Poppins', sans-serif", fontWeight: 600, color: "#333", margin: 0, fontSize: "0.9rem", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                          <p style={{ fontFamily: "'Poppins', sans-serif", fontWeight: 700, color: "#333", margin: 0, fontSize: "0.95rem" }}>
                             {campaign.title ?? "Campaign"}
                           </p>
-                          {campaign.deadline && (
-                            <p style={{ color: "#888", fontSize: "0.78rem", margin: "2px 0 0" }}>
-                              Due: {new Date(campaign.deadline).toLocaleDateString()}
-                            </p>
-                          )}
+                          <p style={{ color: "#888", fontSize: "0.78rem", margin: "2px 0 0" }}>
+                            Budget: <strong style={{ color: "#333" }}>₹{(campaign.budget ?? 0).toLocaleString()}</strong>
+                          </p>
                         </div>
-                        <span style={{ backgroundColor: sc.bg, color: sc.color, padding: "3px 10px", borderRadius: 20, fontSize: "0.72rem", fontWeight: 700, flexShrink: 0, marginLeft: 8, textTransform: "capitalize" }}>
+                        <span style={{ backgroundColor: sc.bg, color: sc.color, padding: "4px 12px", borderRadius: 20, fontSize: "0.72rem", fontWeight: 800, textTransform: "uppercase" }}>
                           {campaign.status}
                         </span>
                       </div>
 
-                      {/* Progress bar */}
-                      <div style={{ marginBottom: 12 }}>
-                        <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 6 }}>
-                          <span style={{ fontSize: "0.72rem", color: "#888" }}>Progress</span>
-                          <span style={{ fontSize: "0.72rem", color: "#555", fontWeight: 600 }}>{progress}%</span>
-                        </div>
-                        <div style={{ height: 6, backgroundColor: "#f0f0f0", borderRadius: 10, overflow: "hidden" }}>
-                          <div style={{ height: "100%", width: `${progress}%`, background: progress === 100 ? "linear-gradient(90deg, #6C63FF, #a78bfa)" : "linear-gradient(90deg, #22c55e, #4ade80)", borderRadius: 10, transition: "width 0.4s ease" }} />
-                        </div>
+                      {/* AI Status for Influencer */}
+                      <div style={{ background: "rgba(108,99,255,0.05)", borderRadius: 10, padding: "10px 14px", marginBottom: 18, borderLeft: "3px solid #6C63FF" }}>
+                        <p style={{ margin: 0, fontSize: "0.8rem", color: "#555", fontStyle: "italic" }}>
+                          ✨ <strong>Status:</strong> {campaign.ai_tracker_summary || "Admin is managing this collaboration."}
+                        </p>
                       </div>
 
-                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
-                        <span style={{ fontSize: "0.8rem", color: "#555" }}>
-                          <span style={{ color: "#aaa" }}>Budget: </span>
-                          <strong style={{ color: "#333" }}>₹{(campaign.budget ?? 0).toLocaleString()}</strong>
-                        </span>
-                        <button style={{ display: "flex", alignItems: "center", gap: 4, padding: "6px 12px", borderRadius: 8, border: "1.5px solid #6C63FF", backgroundColor: "transparent", color: "#6C63FF", fontFamily: "'Inter', sans-serif", fontWeight: 600, fontSize: "0.75rem", cursor: "pointer", minHeight: "auto" }}>
-                          <Eye size={12} /> Details
-                        </button>
+                      {/* Micro Progress Tracker */}
+                      <div style={{ position: "relative", height: 32, marginBottom: 10, padding: "0 10px" }}>
+                        <div style={{ position: "absolute", top: 12, left: 10, right: 10, height: 3, background: "#eee", borderRadius: 2 }}>
+                          <div style={{ height: "100%", width: `${(finalIdx / 5) * 100}%`, background: "#6C63FF", transition: "width 0.8s ease" }} />
+                        </div>
+                        <div style={{ display: "flex", justifyContent: "space-between", position: "relative" }}>
+                          {steps.map((s, idx) => (
+                            <div key={s.id} title={s.label} style={{ width: 24, height: 24, borderRadius: "50%", background: idx <= finalIdx ? "#6C63FF" : "#eee", border: "2px solid #fff", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                              {idx <= finalIdx ? <CheckCircle size={12} color="#fff" /> : <div style={{ width: 4, height: 4, background: "#ccc", borderRadius: "50%" }} />}
+                            </div>
+                          ))}
+                        </div>
+                        <div style={{ display: "flex", justifyContent: "space-between", marginTop: 4 }}>
+                           <span style={{ fontSize: "0.6rem", color: "#6C63FF", fontWeight: 700 }}>Requested</span>
+                           <span style={{ fontSize: "0.6rem", color: finalIdx === 5 ? "#6C63FF" : "#ccc", fontWeight: 700 }}>Live</span>
+                        </div>
                       </div>
                     </div>
                   );

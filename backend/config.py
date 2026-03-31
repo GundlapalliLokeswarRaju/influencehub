@@ -5,10 +5,6 @@ import os
 
 
 class Settings(BaseSettings):
-    # Firebase
-    firebase_credentials_path: str = os.getenv("FIREBASE_CREDENTIALS_PATH", "./serviceAccountKey.json")
-    firebase_database_url: str = os.getenv("FIREBASE_DATABASE_URL", "")
-
     # SQL Server Database URL
     sql_database_url: str = os.getenv("SQL_DATABASE_URL", "mssql+pyodbc://localhost\\SQLEXPRESS/influencehub?driver=ODBC+Driver+17+for+SQL+Server&Trusted_Connection=yes")
 
@@ -22,6 +18,10 @@ class Settings(BaseSettings):
     instagram_app_id: str = ""
     instagram_app_secret: str = ""
     instagram_redirect_uri: str = "http://localhost/instagram/callback"
+
+    # AI Configuration
+    gemini_api_key: str = os.getenv("GEMINI_API_KEY", "")
+    groq_api_key: str = os.getenv("GROQ_API_KEY", "")  # Used for Chatbot
 
     # CORS
     frontend_url: str = "http://localhost:80"

@@ -2,8 +2,8 @@
 
 ## 📍 Start Here
 ```
-1. Get Firebase serviceAccountKey.json
-2. Save to: backend/serviceAccountKey.json
+1. Configure backend/.env with your database connection
+2. Ensure SQL Server is running
 3. Run backend: cd backend && python -m uvicorn main:app --reload
 4. Run frontend: npm run dev
 5. Go to http://localhost:5173
@@ -16,8 +16,8 @@
 ```
 Frontend                Backend              Database
 ────────                ───────              ────────
-React App          FastAPI Endpoints       Firestore
-http://5173    ->  http://8000:API   ->   Firebase
+React App          FastAPI Endpoints       SQL Server
+http://5173    ->  http://8000:API   ->   mssql://localhost
 src/services/
 api.ts
 ```
@@ -76,10 +76,10 @@ import {
 
 ## 🎯 Before You Run
 
-- [ ] Firebase project created
-- [ ] serviceAccountKey.json downloaded to `backend/`
-- [ ] `backend/.env` configured
+- [ ] SQL Server is installed and running
+- [ ] `backend/.env` configured with SQL_DATABASE_URL
 - [ ] `pip install -r requirements.txt` done
+- [ ] Database tables created (auto-created on first run)
 
 ---
 
@@ -124,13 +124,15 @@ Endpoints:
 
 ---
 
-## 🗄️ Database Collections
+## 🗄️ Database Tables
 
 ```
-users/                  (Login accounts)
-influencers/           (Influencer profiles)
-businesses/            (Business profiles)
-campaigns/             (Campaigns + messages subcollection)
+users                  (Login accounts)
+influencers           (Influencer profiles)
+businesses            (Business profiles)
+campaigns             (Campaigns)
+messages              (Campaign messages)
+notifications         (User notifications)
 ```
 
 ---
@@ -176,8 +178,7 @@ console.log(res.campaign_breakdown);
 
 ## ✅ Checklist
 
-- [ ] Firebase project created
-- [ ] Service account key downloaded
+- [ ] SQL Server installed and running
 - [ ] Backend dependencies installed
 - [ ] Backend running on :8000
 - [ ] Frontend running on :5173
@@ -205,7 +206,7 @@ console.log(res.campaign_breakdown);
 |-------|----------|
 | API request failed | Start backend on :8000 |
 | Firebase not found | Add serviceAccountKey.json |
-| CORS error | Clear browser cache |
+| Database connection error | Check SQL_DATABASE_URL in .env and SQL Server is running
 | Port already in use | `lsof -i :8000` then kill |
 | Import error @/services | Restart `npm run dev` |
 

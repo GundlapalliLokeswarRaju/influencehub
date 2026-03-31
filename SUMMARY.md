@@ -8,12 +8,12 @@ I've built your complete **Influencer Marketplace Platform** with frontend and b
 
 ## 📦 What I Created
 
-### ✅ **Backend (FastAPI + Firebase)** - COMPLETE
+### ✅ **Backend (FastAPI + SQL Server)** - COMPLETE
 ```
 ✅ main.py - 30+ API endpoints
 ✅ models.py - Database models with new fields
-✅ firestore_utils.py - Database utilities
-✅ database.py - Firebase connection
+✅ db_models.py - SQLAlchemy ORM models
+✅ database.py - SQL Server connection
 ✅ config.py - Settings configuration
 ✅ requirements.txt - All dependencies
 ```
@@ -34,12 +34,14 @@ I've built your complete **Influencer Marketplace Platform** with frontend and b
 ✅ All pages ready for integration
 ```
 
-### ✅ **Database (Firebase Firestore)** - Schema Complete
+### ✅ **Database (SQL Server)** - Schema Complete
 ```
-✅ users/ collection
-✅ influencers/ collection (with user_id link)
-✅ businesses/ collection (with user_id link)
-✅ campaigns/ collection (with messages subcollection)
+✅ users table
+✅ influencers table (with user_id foreign key)
+✅ businesses table (with user_id foreign key)
+✅ campaigns table (with relationships)
+✅ messages table
+✅ notifications table
 ```
 
 ### ✅ **Documentation** - COMPREHENSIVE
@@ -63,28 +65,27 @@ Frontend (React)
             ↓
             └─→ Backend (FastAPI) receives request
                 ↓
-                └─→ Uses Firebase Admin SDK
+                └→ Uses SQLAlchemy ORM
                     ↓
-                    └─→ Queries Firestore Database
+                    └→ Queries SQL Server Database
                         ↓
-                        └─→ Returns data back to frontend
+                        └→ Returns data back to frontend
 ```
 
 **Connection Details:**
 - Frontend → Backend: **HTTP REST API** ✅
-- Backend → Database: **Firebase Admin SDK** ✅
-- Authentication: **serviceAccountKey.json** (download from Firebase)
+- Backend → Database: **SQLAlchemy ORM** ✅
+- Configuration: **SQL_DATABASE_URL in .env**
 
 ---
 
 ## 🚀 **3-Step Setup to Go Live**
 
-### **Step 1: Get Firebase Credentials (5 min)**
-1. Go to [Firebase Console](https://console.firebase.google.com)
-2. Create project: `influence-hub`
-3. Create Firestore Database
-4. Download Service Account Key
-5. Save as `backend/serviceAccountKey.json`
+### **Step 1: Configure SQL Server Connection (5 min)**
+1. Ensure SQL Server is installed and running on your machine
+2. Edit `backend/.env`
+3. Set `SQL_DATABASE_URL` to your SQL Server instance
+4. Example: `mssql+pyodbc://localhost\SQLEXPRESS/influencehub?driver=ODBC+Driver+17+for+SQL+Server&Trusted_Connection=yes`
 
 ### **Step 2: Start Backend (2 min)**
 ```bash
@@ -93,6 +94,7 @@ pip install -r requirements.txt
 python -m uvicorn main:app --reload
 ```
 ✅ Backend runs on: `http://localhost:8000`
+✅ Tables auto-created on first run
 
 ### **Step 3: Start Frontend (2 min)**
 ```bash
