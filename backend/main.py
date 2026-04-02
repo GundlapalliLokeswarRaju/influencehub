@@ -149,6 +149,56 @@ def ai_chat(request: AIChatRequest, db: Session = Depends(get_db)):
     return {"reply": response}
 
 
+class AIInfluencerChatRequest(BaseModel):
+    user_id: str
+    query: str
+    history: Optional[List[ChatMessage]] = []
+
+
+@app.post("/api/ai/influencer-chat", tags=["AI"])
+def ai_influencer_chat(request: AIInfluencerChatRequest, db: Session = Depends(get_db)):
+    """
+    AI Chat bot for Influencer users.
+    Provides guidance on growing brand, follower engagement, and platform help.
+    """
+    # Fetch influencer details
+    influencer = db.query(Influencer).filter(Influencer.user_id == request.user_id).first()
+    
+    influencer_name = influencer.instagram_username if influencer else "Creator"
+    category = influencer.category if influencer else "General"
+    
+    # Convert history
+    history_list = [{"role": h.role, "content": h.content} for h in request.history]
+    
+    response = AIService.get_influencer_strategy_response(
+        influencer_name=influencer_name,
+        category=category,
+        query=request.query,
+        history=history_list
+    )
+    
+    return {"reply": response}
+
+
+class AIAdminChatRequest(BaseModel):
+    query: str
+    history: Optional[List[ChatMessage]] = []
+
+
+@app.post("/api/ai/admin-chat", tags=["AI"])
+def ai_admin_chat(request: AIAdminChatRequest):
+    """
+    AI Chatbot for Admin dashboard.
+    Uses ADMIN_GROQ_API_KEY → GROQ_API_KEY → Gemini fallback chain.
+    """
+    history_list = [{"role": h.role, "content": h.content} for h in request.history]
+    response = AIService.get_admin_strategy_response(
+        query=request.query,
+        history=history_list
+    )
+    return {"reply": response}
+
+
 # ── Health Check ────────────────────────────────────
 @app.get("/", tags=["Health"])
 def root():

@@ -1,11 +1,11 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { useNavigate } from "react-router";
 import {
   Shield, RefreshCw, Users, Zap, CheckCircle, Send,
   TrendingUp, Search, ArrowLeft, ChevronRight, Loader2,
-  Building2, Star, IndianRupee,
+  Building2, Star, IndianRupee, Bot, X, Sparkles, MessageSquare,
 } from "lucide-react";
-import { getAllCampaignsAdmin, updateAdminCampaignStatus } from "../../services/api";
+import { getAllCampaignsAdmin, updateAdminCampaignStatus, getAIAdminChatResponse } from "../../services/api";
 
 // ── Workflow Steps ───────────────────────────────────────────────────────────
 const STEPS = [
@@ -211,6 +211,216 @@ function CampaignCard({
   );
 }
 
+// ── Admin AI Chatbot ───────────────────────────────────────────────────
+function AdminChatbot() {
+  const [open, setOpen] = useState(false);
+  const [messages, setMessages] = useState<{ role: string; content: string }[]>([]);
+  const [input, setInput] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [hasGreeted, setHasGreeted] = useState(false);
+  const bottomRef = useRef<HTMLDivElement>(null);
+
+  const scrollToBottom = () => bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+  useEffect(() => { scrollToBottom(); }, [messages]);
+
+  const handleOpen = () => {
+    setOpen(true);
+    if (!hasGreeted) {
+      setMessages([{
+        role: "assistant",
+        content: "Welcome to the Admin Command Center AI! 🛡️\n\nI can help you:\n\u2022 Prioritize and manage campaign workflows\n\u2022 Analyze platform performance trends\n\u2022 Draft communications to influencers/brands\n\u2022 Suggest optimization strategies\n\nWhat would you like to work on?",
+      }]);
+      setHasGreeted(true);
+    }
+  };
+
+  const sendMessage = async () => {
+    const q = input.trim();
+    if (!q || loading) return;
+    const newHistory = [...messages, { role: "user", content: q }];
+    setMessages(newHistory);
+    setInput("");
+    setLoading(true);
+    try {
+      const res = await getAIAdminChatResponse(q, messages);
+      setMessages([...newHistory, { role: "assistant", content: res.reply }]);
+    } catch {
+      setMessages([...newHistory, { role: "assistant", content: "I encountered an issue. Please try again." }]);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const QUICK = [
+    "Summarize pending campaigns",
+    "How to improve match quality?",
+    "Draft influencer outreach message",
+    "Platform workflow tips",
+  ];
+
+  return (
+    <>
+      {/* Floating Trigger Button */}
+      {!open && (
+        <button
+          onClick={handleOpen}
+          style={{
+            position: "fixed", bottom: 28, right: 28, zIndex: 1000,
+            width: 60, height: 60, borderRadius: "50%", border: "none",
+            background: "linear-gradient(135deg, #6C63FF, #a855f7)",
+            boxShadow: "0 8px 32px rgba(108,99,255,0.5)",
+            cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center",
+            animation: "pulseGlow 2.5s ease-in-out infinite",
+            transition: "transform 0.2s",
+          }}
+          onMouseEnter={e => (e.currentTarget as HTMLButtonElement).style.transform = "scale(1.1)"}
+          onMouseLeave={e => (e.currentTarget as HTMLButtonElement).style.transform = "scale(1)"}
+        >
+          <Bot size={26} color="#fff" />
+        </button>
+      )}
+
+      {/* Chat Panel */}
+      {open && (
+        <div style={{
+          position: "fixed", bottom: 24, right: 24, zIndex: 1000,
+          width: 380, height: 560, borderRadius: 24,
+          background: "linear-gradient(160deg, #0f0c29, #1a1550)",
+          border: "1px solid rgba(108,99,255,0.3)",
+          boxShadow: "0 24px 80px rgba(108,99,255,0.35), 0 0 0 1px rgba(255,255,255,0.05)",
+          display: "flex", flexDirection: "column", overflow: "hidden",
+          animation: "slideUpChat 0.35s cubic-bezier(0.34,1.56,0.64,1)",
+          fontFamily: "'Inter',sans-serif",
+        }}>
+
+          {/* Header */}
+          <div style={{
+            background: "linear-gradient(135deg, rgba(108,99,255,0.4), rgba(168,85,247,0.3))",
+            backdropFilter: "blur(20px)",
+            borderBottom: "1px solid rgba(108,99,255,0.2)",
+            padding: "16px 18px", display: "flex", alignItems: "center", justifyContent: "space-between",
+          }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+              <div style={{
+                width: 38, height: 38, borderRadius: 12,
+                background: "linear-gradient(135deg,#6C63FF,#a855f7)",
+                display: "flex", alignItems: "center", justifyContent: "center",
+                boxShadow: "0 4px 12px rgba(108,99,255,0.4)",
+              }}>
+                <Sparkles size={18} color="#fff" />
+              </div>
+              <div>
+                <p style={{ margin: 0, color: "#fff", fontWeight: 700, fontSize: "0.9rem", fontFamily: "'Poppins',sans-serif" }}>Admin AI</p>
+                <p style={{ margin: 0, color: "rgba(255,255,255,0.5)", fontSize: "0.68rem" }}>
+                  {loading ? "Thinking..." : "Command Center Assistant"}
+                </p>
+              </div>
+            </div>
+            <button
+              onClick={() => setOpen(false)}
+              style={{ background: "rgba(255,255,255,0.08)", border: "none", borderRadius: 8, cursor: "pointer", padding: 6, display: "flex", alignItems: "center", color: "rgba(255,255,255,0.6)" }}
+            >
+              <X size={16} />
+            </button>
+          </div>
+
+          {/* Messages */}
+          <div style={{ flex: 1, overflowY: "auto", padding: "14px 14px 4px", display: "flex", flexDirection: "column", gap: 10 }}>
+            {messages.map((m, i) => (
+              <div key={i} style={{ display: "flex", justifyContent: m.role === "user" ? "flex-end" : "flex-start" }}>
+                {m.role === "assistant" && (
+                  <div style={{
+                    width: 28, height: 28, borderRadius: "50%", flexShrink: 0, marginRight: 8, marginTop: 2,
+                    background: "linear-gradient(135deg,#6C63FF,#a855f7)",
+                    display: "flex", alignItems: "center", justifyContent: "center",
+                  }}>
+                    <Shield size={13} color="#fff" />
+                  </div>
+                )}
+                <div style={{
+                  maxWidth: "78%", padding: "10px 13px", borderRadius: m.role === "user" ? "16px 16px 4px 16px" : "16px 16px 16px 4px",
+                  background: m.role === "user"
+                    ? "linear-gradient(135deg,#6C63FF,#a855f7)"
+                    : "rgba(255,255,255,0.07)",
+                  border: m.role === "user" ? "none" : "1px solid rgba(255,255,255,0.08)",
+                  color: "#fff", fontSize: "0.82rem", lineHeight: 1.55, whiteSpace: "pre-wrap",
+                }}>
+                  {m.content}
+                </div>
+              </div>
+            ))}
+            {loading && (
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <div style={{ width: 28, height: 28, borderRadius: "50%", background: "linear-gradient(135deg,#6C63FF,#a855f7)", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                  <Shield size={13} color="#fff" />
+                </div>
+                <div style={{ background: "rgba(255,255,255,0.07)", borderRadius: "16px 16px 16px 4px", padding: "10px 14px", border: "1px solid rgba(255,255,255,0.08)" }}>
+                  <div style={{ display: "flex", gap: 4 }}>
+                    {[0,1,2].map(d => (
+                      <div key={d} style={{ width: 6, height: 6, borderRadius: "50%", background: "#a855f7", animation: `bounce 1.2s ease-in-out ${d * 0.2}s infinite` }} />
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
+            <div ref={bottomRef} />
+          </div>
+
+          {/* Quick Prompts */}
+          {messages.length <= 1 && !loading && (
+            <div style={{ padding: "6px 12px", display: "flex", flexWrap: "wrap", gap: 6 }}>
+              {QUICK.map((q, i) => (
+                <button key={i} onClick={() => { setInput(q); }}
+                  style={{
+                    padding: "5px 11px", borderRadius: 20, border: "1px solid rgba(108,99,255,0.35)",
+                    background: "rgba(108,99,255,0.12)", color: "rgba(255,255,255,0.75)",
+                    fontSize: "0.7rem", cursor: "pointer", transition: "all 0.2s", fontWeight: 500,
+                  }}
+                  onMouseEnter={e => { (e.currentTarget as HTMLButtonElement).style.background = "rgba(108,99,255,0.28)"; }}
+                  onMouseLeave={e => { (e.currentTarget as HTMLButtonElement).style.background = "rgba(108,99,255,0.12)"; }}
+                >
+                  {q}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {/* Input */}
+          <div style={{ padding: "10px 12px 14px", display: "flex", gap: 8 }}>
+            <input
+              value={input}
+              onChange={e => setInput(e.target.value)}
+              onKeyDown={e => e.key === "Enter" && !e.shiftKey && sendMessage()}
+              placeholder="Ask Admin AI anything..."
+              style={{
+                flex: 1, padding: "10px 14px",
+                background: "rgba(255,255,255,0.07)",
+                border: "1px solid rgba(108,99,255,0.25)",
+                borderRadius: 14, color: "#fff", fontSize: "0.82rem", outline: "none",
+              }}
+              disabled={loading}
+            />
+            <button
+              onClick={sendMessage}
+              disabled={loading || !input.trim()}
+              style={{
+                width: 42, height: 42, borderRadius: 12, border: "none",
+                background: loading || !input.trim() ? "rgba(255,255,255,0.08)" : "linear-gradient(135deg,#6C63FF,#a855f7)",
+                cursor: loading || !input.trim() ? "not-allowed" : "pointer",
+                display: "flex", alignItems: "center", justifyContent: "center",
+                flexShrink: 0, transition: "all 0.2s",
+                boxShadow: loading || !input.trim() ? "none" : "0 4px 14px rgba(108,99,255,0.4)",
+              }}
+            >
+              {loading ? <Loader2 size={17} color="rgba(255,255,255,0.4)" style={{ animation: "spin 1s linear infinite" }} /> : <Send size={17} color="#fff" />}
+            </button>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
 // ── Admin Command Center ─────────────────────────────────────────────────────
 export function AdminCommandCenter() {
   const navigate = useNavigate();
@@ -289,6 +499,9 @@ export function AdminCommandCenter() {
         @keyframes slideIn { from { transform: translateX(100px); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
         @keyframes fadeInUp { from { transform: translateY(20px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
         @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.5; } }
+        @keyframes pulseGlow { 0%,100% { box-shadow: 0 8px 32px rgba(108,99,255,0.5); } 50% { box-shadow: 0 8px 48px rgba(168,85,247,0.8); } }
+        @keyframes slideUpChat { from { transform: translateY(30px) scale(0.95); opacity: 0; } to { transform: translateY(0) scale(1); opacity: 1; } }
+        @keyframes bounce { 0%,80%,100% { transform: translateY(0); } 40% { transform: translateY(-6px); } }
       `}</style>
 
       {toast && <Toast msg={toast.msg} type={toast.type} />}
@@ -411,6 +624,8 @@ export function AdminCommandCenter() {
           </div>
         )}
       </div>
+      <AdminChatbot />
     </div>
   );
 }
+

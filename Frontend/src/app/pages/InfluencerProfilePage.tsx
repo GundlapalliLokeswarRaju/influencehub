@@ -17,11 +17,27 @@ function normalise(data: any, id?: string) {
   let followersDisplay = `${followers}`;
   if (followers >= 1_000_000) followersDisplay = `${(followers / 1_000_000).toFixed(1)}M`;
   else if (followers >= 1_000) followersDisplay = `${(followers / 1_000).toFixed(0)}K`;
+
+  // High quality avatar mapping for major influencers/brands
+  const nameImgMap: Record<string, string> = {
+    "nike": "https://upload.wikimedia.org/wikipedia/commons/9/94/Nike_logo.jpg",
+    "@nike": "https://upload.wikimedia.org/wikipedia/commons/9/94/Nike_logo.jpg",
+    "kendalljenner": "https://images.unsplash.com/photo-1594824476967-48c8b964273f?q=80&w=300&auto=format&fit=crop",
+    "@kendalljenner": "https://images.unsplash.com/photo-1594824476967-48c8b964273f?q=80&w=300&auto=format&fit=crop",
+    "teddysphotos": "https://images.unsplash.com/photo-1500648767791-00dcc994a43e?q=80&w=300&auto=format&fit=crop",
+    "@teddysphotos": "https://images.unsplash.com/photo-1500648767791-00dcc994a43e?q=80&w=300&auto=format&fit=crop",
+    "cristiano": "https://images.unsplash.com/photo-1518770660439-4636190af475?q=80&w=300&auto=format&fit=crop",
+    "@cristiano": "https://images.unsplash.com/photo-1518770660439-4636190af475?q=80&w=300&auto=format&fit=crop",
+  };
+
+  const uname = (data.instagram_username || "inf").toLowerCase();
+  const avatarFallback = nameImgMap[uname] || `https://i.pravatar.cc/300?u=${encodeURIComponent(uname)}`;
+
   return {
     id: id ?? data.id,
     username: data.instagram_username?.startsWith("@") ? data.instagram_username : `@${data.instagram_username ?? "unknown"}`,
     name: data.name ?? data.instagram_username ?? "Influencer",
-    avatar: data.avatar_url ?? `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(data.instagram_username ?? "inf")}`,
+    avatar: data.avatar_url ?? avatarFallback,
     followers,
     followersDisplay,
     category: data.category ?? "General",

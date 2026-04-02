@@ -62,11 +62,27 @@ function statusColor(s: string): { color: string; bg: string } {
 
 function normalise(d: any) {
   const followers = d.followers ?? 0;
+  
+  // High quality avatar mapping for major influencers/brands
+  const nameImgMap: Record<string, string> = {
+    "nike": "https://upload.wikimedia.org/wikipedia/commons/9/94/Nike_logo.jpg",
+    "@nike": "https://upload.wikimedia.org/wikipedia/commons/9/94/Nike_logo.jpg",
+    "kendalljenner": "https://images.unsplash.com/photo-1594824476967-48c8b964273f?q=80&w=300&auto=format&fit=crop",
+    "@kendalljenner": "https://images.unsplash.com/photo-1594824476967-48c8b964273f?q=80&w=300&auto=format&fit=crop",
+    "teddysphotos": "https://images.unsplash.com/photo-1500648767791-00dcc994a43e?q=80&w=300&auto=format&fit=crop",
+    "@teddysphotos": "https://images.unsplash.com/photo-1500648767791-00dcc994a43e?q=80&w=300&auto=format&fit=crop",
+    "cristiano": "https://images.unsplash.com/photo-1518770660439-4636190af475?q=80&w=300&auto=format&fit=crop",
+    "@cristiano": "https://images.unsplash.com/photo-1518770660439-4636190af475?q=80&w=300&auto=format&fit=crop",
+  };
+
+  const uname = (d.instagram_username || "inf").toLowerCase();
+  const avatarFallback = nameImgMap[uname] || `https://i.pravatar.cc/300?u=${encodeURIComponent(uname)}`;
+
   return {
     id:             d.id,
     username:       d.instagram_username?.startsWith("@") ? d.instagram_username : `@${d.instagram_username ?? "unknown"}`,
     name:           d.name ?? d.instagram_username ?? "Influencer",
-    avatar:         d.avatar_url ?? `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(d.instagram_username ?? "inf")}`,
+    avatar:         d.avatar_url ?? avatarFallback,
     followers,
     followersDisplay: fmtFollowers(followers),
     category:       d.category ?? "General",
@@ -866,7 +882,7 @@ function FloatingAIChatBot({ businessId }: { businessId: string }) {
                 </button>
               </div>
               <p style={{ margin: "10px 0 0", fontSize: "0.6rem", textAlign: "center", color: "#aaa", textTransform: "uppercase", letterSpacing: "0.05em" }}>
-                AI Model: Gemini 1.5 Flash • Powered by InfluenceHub
+                <i>Ask AI • Powered by InfluenceHub</i>
               </p>
             </div>
           </motion.div>

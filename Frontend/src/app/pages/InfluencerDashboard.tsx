@@ -5,10 +5,15 @@ import {
   Briefcase, IndianRupee, Bell, BarChart2, Loader2, RefreshCw, AlertTriangle, X, Instagram,
   Send, Zap,
 } from "lucide-react";
-import { 
+import {
   getMyCampaigns, updateCampaignStatus, registerInfluencer, 
-  getBusinessesForInfluencer, getInstagramAuthUrl, getMyInfluencerProfile 
+  getBusinessesForInfluencer, getInstagramAuthUrl, getMyInfluencerProfile,
+  getAIInfluencerChatResponse,
 } from "../../services/api";
+import { motion, AnimatePresence } from "motion/react";
+import { 
+  Sparkles, MessageCircle, Send as SendIcon, Trash2, Bot, User as UserIcon,
+} from "lucide-react";
 
 function statusColors(status: string): { color: string; bg: string } {
   switch (status?.toLowerCase()) {
@@ -748,6 +753,164 @@ export function InfluencerDashboard() {
           </div>
         )}
       </div>
+
+      {/* ── AI CHAT BOT ─────────────────────────────────────────────────── */}
+      <FloatingAIChatBot userId={userId} />
     </div>
   );
 }
+
+// ─── Floating AI Chat Bot Component for Influencers ──────────────────────────
+function FloatingAIChatBot({ userId }: { userId: string }) {
+  const [isOpen, setIsOpen] = useState(false);
+  const [messages, setMessages] = useState<{ role: "user" | "model"; content: string }[]>([
+    { role: "model", content: "Hello! I'm your InfluenceHub AI Influencer Coach. How can I help you grow your brand and land better deals today?" }
+  ]);
+  const [input, setInput] = useState("");
+  const [isLoading, setIsLoading] = useState(false);
+  const scrollRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (scrollRef.current) {
+      scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+    }
+  }, [messages]);
+
+  async function handleSend() {
+    if (!input.trim() || isLoading) return;
+    const userMsg = input.trim();
+    setInput("");
+    setMessages(prev => [...prev, { role: "user", content: userMsg }]);
+    setIsLoading(true);
+
+    try {
+      const res = await getAIInfluencerChatResponse(userId, userMsg, messages);
+      setMessages(prev => [...prev, { role: "model", content: res.reply }]);
+    } catch (err) {
+      setMessages(prev => [...prev, { role: "model", content: "I apologize, but I'm having trouble connecting right now. Please try again in a moment." }]);
+    } finally {
+      setIsLoading(false);
+    }
+  }
+
+  return (
+    <>
+      <style>{`
+        .chat-bubble { max-width: 85%; padding: 12px 16px; border-radius: 16px; font-size: 0.88rem; line-height: 1.5; font-family: 'Inter', sans-serif; position: relative; }
+        .chat-bubble-user { background: #6366f1; color: #fff; border-bottom-right-radius: 4px; align-self: flex-end; }
+        .chat-bubble-model { background: #f8fafc; color: #1e293b; border: 1px solid #f1f5f9; border-bottom-left-radius: 4px; align-self: flex-start; }
+        .chat-input:focus { outline: none; border-color: #6366f1 !important; }
+        .typing-dot { width: 6px; height: 6px; background: #cbd5e1; border-radius: 50%; display: inline-block; animation: bounce 1.4s infinite ease-in-out; }
+        @keyframes bounce { 0%, 80%, 100% { transform: scale(0); } 40% { transform: scale(1.0); } }
+      `}</style>
+
+      {/* Floating Button */}
+      <motion.button
+        whileHover={{ scale: 1.1, rotate: 5 }}
+        whileTap={{ scale: 0.9 }}
+        onClick={() => setIsOpen(!isOpen)}
+        style={{
+          position: "fixed", bottom: 24, right: 24, width: 64, height: 64,
+          borderRadius: "50%", background: "linear-gradient(135deg, #6366f1, #4f46e5)",
+          color: "#fff", border: "none", cursor: "pointer", zIndex: 1000,
+          display: "flex", alignItems: "center", justifyContent: "center",
+          boxShadow: "0 12px 32px rgba(79,70,229,0.4)",
+        }}
+      >
+        {isOpen ? <X size={28} /> : <Sparkles size={28} />}
+        {!isOpen && (
+          <motion.div
+            initial={{ opacity: 0, x: -10 }}
+            animate={{ opacity: 1, x: 0 }}
+            transition={{ delay: 1 }}
+            style={{ position: "absolute", right: 80, background: "#fff", color: "#6366f1", padding: "8px 16px", borderRadius: 12, boxShadow: "0 4px 12px rgba(0,0,0,0.1)", whiteSpace: "nowrap", border: "1px solid #EEF0FD", fontSize: "0.85rem", fontWeight: 700 }}
+          >
+            Need growth tips? ✨
+          </motion.div>
+        )}
+      </motion.button>
+
+      {/* Chat Window */}
+      <AnimatePresence>
+        {isOpen && (
+          <motion.div
+            initial={{ opacity: 0, scale: 0.8, y: 100, transformOrigin: "bottom right" }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.8, y: 100 }}
+            style={{
+              position: "fixed", bottom: 100, right: 24, width: "min(400px, calc(100vw - 48px))",
+              height: "min(600px, calc(100vh - 150px))", background: "#fff",
+              borderRadius: 24, zIndex: 1000,
+              boxShadow: "0 24px 60px rgba(0,0,0,0.18)", border: "1px solid #f1f5f9",
+              display: "flex", flexDirection: "column", overflow: "hidden"
+            }}
+          >
+            {/* Header */}
+            <div style={{ background: "linear-gradient(135deg, #6366f1, #4f46e5)", padding: "20px 24px", color: "#fff", display: "flex", alignItems: "center", gap: 12 }}>
+              <div style={{ width: 44, height: 44, borderRadius: "50%", background: "rgba(255,255,255,0.2)", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                <Bot size={24} />
+              </div>
+              <div style={{ flex: 1 }}>
+                <h4 style={{ margin: 0, fontSize: "1rem", fontWeight: 700, fontFamily: "'Poppins', sans-serif" }}>AI Growth Expert</h4>
+                <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                  <span style={{ width: 6, height: 6, borderRadius: "50%", background: "#22c55e" }} />
+                  <span style={{ fontSize: "0.72rem", opacity: 0.9, fontWeight: 600 }}>Active Now</span>
+                </div>
+              </div>
+              <button onClick={() => setMessages([{ role: "model", content: "Hello! I'm your InfluenceHub AI Influencer Coach. How can I help you grow your brand?" }])} style={{ background: "rgba(255,255,255,0.15)", border: "none", borderRadius: "50%", width: 32, height: 32, display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", cursor: "pointer" }} title="Clear Chat">
+                <Trash2 size={16} />
+              </button>
+            </div>
+
+            {/* Messages Area */}
+            <div ref={scrollRef} style={{ flex: 1, overflowY: "auto", padding: "24px", display: "flex", flexDirection: "column", gap: 16, backgroundColor: "#fcfdff" }}>
+              {messages.map((msg, i) => (
+                <div key={i} className={`chat-bubble chat-bubble-${msg.role}`}>
+                  <div style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>
+                    {msg.role === "model" && <Bot size={16} style={{ marginTop: 2, flexShrink: 0, color: "#6366f1" }} />}
+                    <div style={{ whiteSpace: "pre-wrap" }}>{msg.content}</div>
+                  </div>
+                </div>
+              ))}
+              {isLoading && (
+                <div className="chat-bubble chat-bubble-model">
+                  <div style={{ display: "flex", gap: 4 }}>
+                    <div className="typing-dot" style={{ animationDelay: "0s" }} />
+                    <div className="typing-dot" style={{ animationDelay: "0.2s" }} />
+                    <div className="typing-dot" style={{ animationDelay: "0.4s" }} />
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Input Area */}
+            <div style={{ padding: "20px 24px", borderTop: "1px solid #f1f5f9", background: "#fff" }}>
+              <div style={{ position: "relative" }}>
+                <input
+                  type="text"
+                  placeholder="Ask about brand deals, growth..."
+                  value={input}
+                  onChange={e => setInput(e.target.value)}
+                  onKeyDown={e => e.key === "Enter" && handleSend()}
+                  className="chat-input"
+                  style={{ width: "100%", padding: "14px 50px 14px 20px", borderRadius: 16, border: "2px solid #f1f5f9", fontSize: "0.9rem", boxSizing: "border-box", transition: "all 0.2s" }}
+                />
+                <button
+                  onClick={handleSend}
+                  disabled={!input.trim() || isLoading}
+                  style={{ position: "absolute", right: 8, top: 8, width: 36, height: 36, borderRadius: 12, background: input.trim() ? "linear-gradient(135deg, #6366f1, #4f46e5)" : "#f1f5f9", color: "#fff", border: "none", cursor: input.trim() ? "pointer" : "default", display: "flex", alignItems: "center", justifyContent: "center", transition: "all 0.2s" }}
+                >
+                  <SendIcon size={18} />
+                </button>
+              </div>
+              <p style={{ margin: "10px 0 0", fontSize: "0.68rem", color: "#94a3b8", textAlign: "center", fontWeight: 500 }}>
+                Powered by InfluenceHub Intelligence
+              </p>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </>
+  );
+}
+import { useRef } from "react";

@@ -21,7 +21,10 @@ class Settings(BaseSettings):
 
     # AI Configuration
     gemini_api_key: str = os.getenv("GEMINI_API_KEY", "")
-    groq_api_key: str = os.getenv("GROQ_API_KEY", "")  # Used for Chatbot
+    groq_api_key: str = os.getenv("GROQ_API_KEY", "")  # Business Chatbot (primary)
+    influencer_groq_api_key: str = os.getenv("INFLUENCER_GROQ_API_KEY", "")  # Influencer Chatbot (primary)
+    alter_influencer_groq_api_key: str = os.getenv("ALTER_INFLUENCER_GROQ_API_KEY", "")  # Influencer Chatbot (fallback)
+    admin_groq_api_key: str = os.getenv("ADMIN_GROQ_API_KEY", "")  # Admin Chatbot (primary)
 
     # CORS
     frontend_url: str = "http://localhost:80"

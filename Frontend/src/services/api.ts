@@ -212,3 +212,15 @@ export async function getAIChatResponse(business_id: string, query: string, hist
     "POST", "/api/ai/chat", { business_id, query, history }
   );
 }
+
+export async function getAIInfluencerChatResponse(user_id: string, query: string, history: { role: string; content: string }[] = []) {
+  return apiRequest<{ reply: string }>(
+    "POST", "/api/ai/influencer-chat", { user_id, query, history }
+  );
+}
+
+export async function getAIAdminChatResponse(query: string, history: { role: string; content: string }[] = []) {
+  return apiRequest<{ reply: string }>(
+    "POST", "/api/ai/admin-chat", { query, history }
+  );
+}
